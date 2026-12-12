@@ -20,6 +20,9 @@ catch (Exception ex)
 
 app.MapGet("/api/health", () => Results.Ok(new { ok = true, now = DateTime.UtcNow }));
 
+// 内容管理页（/admin?key=ADMIN_KEY）
+app.MapAdmin();
+
 // 信箱墙（公开信件列表）
 app.MapGet("/api/letters", async (Database db, HttpContext ctx, string? mood, int page = 1, int pageSize = 10) =>
 {

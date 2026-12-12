@@ -62,6 +62,10 @@ export default function Mine() {
           <Text className='mine-card__stat'>{letter.likeCount} 人收下 · {letter.replyCount} 封回信</Text>
         </View>
       ))}
+
+      <View className='mine__footer' onClick={() => Taro.navigateTo({ url: '/pages/agreement/index' })}>
+        <Text className='mine__footer-text'>用户协议与隐私政策</Text>
+      </View>
     </View>
   )
 }

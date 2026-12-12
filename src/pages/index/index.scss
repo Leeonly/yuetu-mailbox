@@ -9,6 +9,26 @@
     padding: 24rpx 8rpx 32rpx;
   }
 
+  &__brand {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  &__logo {
+    width: 96rpx;
+    height: 96rpx;
+    margin-right: 24rpx;
+    border-radius: 26rpx;
+    box-shadow: 0 8rpx 20rpx rgba(217, 139, 63, 0.24);
+  }
+
+  &__brand-text {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+  }
+
   &__title {
     font-size: 52rpx;
     font-weight: 700;

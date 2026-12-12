@@ -1,8 +1,8 @@
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src
-COPY YuetuApi.csproj ./
+COPY server/YuetuApi.csproj ./
 RUN dotnet restore
-COPY . ./
+COPY server/ ./
 RUN dotnet publish -c Release -o /app
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0

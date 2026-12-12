@@ -73,10 +73,17 @@ export function formatTime(value: string): string {
   return `${month}-${day} ${`${date.getHours()}`.padStart(2, '0')}:${`${date.getMinutes()}`.padStart(2, '0')}`
 }
 
+let cloudInitialized = false
+
 function callCloud<T>(path: string, method: 'GET' | 'POST', data?: Record<string, unknown>): Promise<T> {
-  const cloud = (Taro as unknown as { cloud?: { callContainer?: Function } }).cloud
+  const cloud = (Taro as unknown as { cloud?: { callContainer?: Function; init?: Function } }).cloud
   if (!cloud || typeof cloud.callContainer !== 'function') {
     return Promise.reject(new Error('当前基础库不支持云托管调用，请升级微信版本'))
+  }
+  // 云托管调用前必须先初始化云环境，否则报 Cloud API isn't enabled
+  if (!cloudInitialized && typeof cloud.init === 'function') {
+    cloud.init({ env: CLOUD_ENV, traceUser: true })
+    cloudInitialized = true
   }
   return cloud
     .callContainer({

@@ -34,7 +34,7 @@ export interface LetterPage {
 
 /** 云托管环境与服务名，部署后无需改动 */
 const CLOUD_ENV = 'prod-d3ggen39m6dfe3943'
-const CLOUD_SERVICE = 'dotnet-huov-001'
+const CLOUD_SERVICE = 'dotnet-huov'
 
 /** H5 预览没有云托管环境，使用本地模拟数据；小程序端走真实接口 */
 export const useMock = process.env.TARO_ENV === 'h5'

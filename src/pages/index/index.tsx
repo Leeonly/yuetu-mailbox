@@ -91,7 +91,7 @@ export default function Index() {
             <View className='letter-card__top'>
               <Text className='letter-card__nickname'>{letter.nickname}</Text>
               <View className={`mood-tag mood-tag--${letter.mood}`}>
-                <Text className='mood-tag__text'>{MOOD_LABEL[letter.mood] ?? '心情'}</Text>
+                <Text className='mood-tag__text'>{MOOD_LABEL[letter.mood] || '心情'}</Text>
               </View>
             </View>
             <Text className='letter-card__content'>{letter.content}</Text>

@@ -55,7 +55,7 @@ export default function Mine() {
           <View className='mine-card__top'>
             <Text className='mine-card__time'>{formatTime(letter.createdAt)}</Text>
             <View className={`mood-tag mood-tag--${letter.mood}`}>
-              <Text className='mood-tag__text'>{MOOD_LABEL[letter.mood] ?? '心情'}</Text>
+              <Text className='mood-tag__text'>{MOOD_LABEL[letter.mood] || '心情'}</Text>
             </View>
           </View>
           <Text className='mine-card__content'>{letter.content}</Text>

@@ -98,7 +98,7 @@ export default function Detail() {
         itemList: ['广告或骚扰', '不友善内容', '其他']
       })
       const reasons = ['广告或骚扰', '不友善内容', '其他']
-      await reportLetter(detail.letter.id, reasons[result.tapIndex] ?? '其他')
+      await reportLetter(detail.letter.id, reasons[result.tapIndex] || '其他')
       Taro.showToast({ title: '已收到举报', icon: 'none' })
     } catch (err) {
       if (err instanceof Error) {
@@ -134,7 +134,7 @@ export default function Detail() {
         <View className='letter-sheet__top'>
           <Text className='letter-sheet__nickname'>{letter.nickname}</Text>
           <View className={`mood-tag mood-tag--${letter.mood}`}>
-            <Text className='mood-tag__text'>{MOOD_LABEL[letter.mood] ?? '心情'}</Text>
+            <Text className='mood-tag__text'>{MOOD_LABEL[letter.mood] || '心情'}</Text>
           </View>
         </View>
         <Text className='letter-sheet__time'>{formatTime(letter.createdAt)}</Text>

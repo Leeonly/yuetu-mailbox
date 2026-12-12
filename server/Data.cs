@@ -22,7 +22,9 @@ public sealed class Database
             Password = Env("MYSQL_PASSWORD") ?? config["Mysql:Password"] ?? string.Empty,
             CharacterSet = "utf8mb4",
             ConnectionTimeout = 10,
-            Pooling = true
+            Pooling = true,
+            // 云托管 MySQL 在内网直连，TLS 协商会失败，显式关闭 SSL
+            SslMode = MySqlSslMode.None
         };
 
         _serverConnectionString = builder.ConnectionString;

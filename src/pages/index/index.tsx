@@ -1,7 +1,8 @@
-import { View, Text, ScrollView } from '@tarojs/components'
+import { View, Text, ScrollView, Image } from '@tarojs/components'
 import Taro, { useDidShow, usePullDownRefresh } from '@tarojs/taro'
 import { useCallback, useState } from 'react'
 import { MOODS, MOOD_LABEL, formatTime, listLetters, useMock, type Letter } from '../../services/api'
+import logo from '../../assets/logo.png'
 import './index.scss'
 
 export default function Index() {
@@ -45,9 +46,14 @@ export default function Index() {
   return (
     <View className='wall'>
       <View className='wall__header'>
-        <Text className='wall__title'>悦途信箱</Text>
-        <Text className='wall__subtitle'>把心事投进旅途里的信箱，总有人会替你收下</Text>
-        {useMock && <Text className='wall__badge'>预览数据</Text>}
+        <View className='wall__brand'>
+          <Image className='wall__logo' src={logo} mode='aspectFill' />
+          <View className='wall__brand-text'>
+            <Text className='wall__title'>悦途信箱</Text>
+            <Text className='wall__subtitle'>把心事投进旅途里的信箱，总有人会替你收下</Text>
+            {useMock && <Text className='wall__badge'>预览数据</Text>}
+          </View>
+        </View>
       </View>
 
       <ScrollView className='mood-bar' scrollX enableFlex>

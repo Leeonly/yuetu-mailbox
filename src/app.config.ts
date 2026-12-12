@@ -3,7 +3,8 @@ export default defineAppConfig({
     'pages/index/index',
     'pages/write/index',
     'pages/detail/index',
-    'pages/mine/index'
+    'pages/mine/index',
+    'pages/agreement/index'
   ],
   window: {
     backgroundTextStyle: 'dark',

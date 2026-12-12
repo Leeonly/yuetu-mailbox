@@ -150,6 +150,70 @@ public static class AdminEndpoints
             }
             return Results.Ok(new { items });
         });
+
+        app.MapPost("/admin/api/seed", async (Database db, HttpContext ctx, IConfiguration config) =>
+        {
+            if (!Authorized(ctx, config)) return Results.Unauthorized();
+
+            await using var conn = await db.OpenAsync();
+            await using var tx = await conn.BeginTransactionAsync();
+
+            await ExecAsync(conn, tx, "DELETE r FROM letter_replies r JOIN letters l ON l.id = r.letter_id WHERE l.open_id LIKE 'seed-%'");
+            await ExecAsync(conn, tx, "DELETE ll FROM letter_likes ll JOIN letters l ON l.id = ll.letter_id WHERE l.open_id LIKE 'seed-%'");
+            await ExecAsync(conn, tx, "DELETE FROM letters WHERE open_id LIKE 'seed-%'");
+
+            var created = new List<long>();
+            for (var i = 0; i < SeedData.Letters.Length; i++)
+            {
+                var item = SeedData.Letters[i];
+                await using var cmd = conn.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = """
+                    INSERT INTO letters (open_id, nickname, content, mood, like_count, reply_count, status, created_at)
+                    VALUES (@openId, @nickname, @content, @mood, @likes, 0, 1, @createdAt)
+                    """;
+                cmd.Parameters.AddWithValue("@openId", $"seed-letter-{i + 1}");
+                cmd.Parameters.AddWithValue("@nickname", item.Nickname);
+                cmd.Parameters.AddWithValue("@content", item.Content);
+                cmd.Parameters.AddWithValue("@mood", item.Mood);
+                cmd.Parameters.AddWithValue("@likes", item.Likes);
+                cmd.Parameters.AddWithValue("@createdAt", DateTime.Now.AddHours(-item.HoursAgo));
+                await cmd.ExecuteNonQueryAsync();
+                created.Add(cmd.LastInsertedId);
+            }
+
+            var replyCount = 0;
+            foreach (var reply in SeedData.Replies)
+            {
+                if (reply.LetterIndex < 0 || reply.LetterIndex >= created.Count) continue;
+                await using var cmd = conn.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = """
+                    INSERT INTO letter_replies (letter_id, open_id, nickname, content, status, created_at)
+                    VALUES (@letterId, @openId, @nickname, @content, 1, @createdAt)
+                    """;
+                cmd.Parameters.AddWithValue("@letterId", created[reply.LetterIndex]);
+                cmd.Parameters.AddWithValue("@openId", $"seed-reply-{replyCount + 1}");
+                cmd.Parameters.AddWithValue("@nickname", reply.Nickname);
+                cmd.Parameters.AddWithValue("@content", reply.Content);
+                cmd.Parameters.AddWithValue("@createdAt", DateTime.Now.AddHours(-reply.HoursAgo));
+                await cmd.ExecuteNonQueryAsync();
+                replyCount++;
+            }
+
+            await ExecAsync(conn, tx, "UPDATE letters SET reply_count = (SELECT COUNT(*) FROM letter_replies r WHERE r.letter_id = letters.id AND r.status = 1) WHERE open_id LIKE 'seed-%'");
+            await tx.CommitAsync();
+
+            return Results.Ok(new { letters = created.Count, replies = replyCount });
+        });
+    }
+
+    private static async Task ExecAsync(MySqlConnection conn, MySqlTransaction tx, string sql)
+    {
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = sql;
+        await cmd.ExecuteNonQueryAsync();
     }
 
     private static string? AdminKey(IConfiguration config)
@@ -210,10 +274,21 @@ public static class AdminEndpoints
     <div class="tab" data-tab="replies">回信</div>
   </div>
   <input type="search" id="q" placeholder="搜索内容或花名，回车确认" />
+  <button id="seed" onclick="runSeed()">导入示例数据</button>
 </header>
 <main id="list"><div class="empty">加载中…</div></main>
 <script>
 const key = new URLSearchParams(location.search).get('key') || '';
+async function runSeed() {
+  if (!confirm('将写入 27 封信和 12 条回信；重复导入会先替换旧的示例数据。继续？')) return;
+  try {
+    const r = await api('/admin/api/seed', { method: 'POST' });
+    alert('导入完成：' + r.letters + ' 封信，' + r.replies + ' 条回信');
+    location.reload();
+  } catch (e) {
+    alert(e.message);
+  }
+}
 let tab = 'reported';
 const list = document.getElementById('list');
 const qInput = document.getElementById('q');

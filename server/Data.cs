@@ -71,7 +71,7 @@ public sealed class Database
           mood VARCHAR(16) NOT NULL DEFAULT 'calm',
           like_count INT NOT NULL DEFAULT 0,
           reply_count INT NOT NULL DEFAULT 0,
-          status TINYINT NOT NULL DEFAULT 1 COMMENT '1=正常 0=隐藏',
+          status TINYINT NOT NULL DEFAULT 1 COMMENT '1=正常 0=隐藏 2=作者撤回',
           created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
           PRIMARY KEY (id),
           KEY idx_letters_created (created_at),

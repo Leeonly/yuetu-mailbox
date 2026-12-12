@@ -10,6 +10,7 @@ export default function Write() {
   const [content, setContent] = useState('')
   const [mood, setMood] = useState<MoodKey>('calm')
   const [submitting, setSubmitting] = useState(false)
+  const [tipsOpen, setTipsOpen] = useState(false)
 
   const handleSubmit = async () => {
     const value = content.trim()
@@ -43,6 +44,21 @@ export default function Write() {
       <View className='write__intro'>
         <Text className='write__title'>写给素不相识的人</Text>
         <Text className='write__desc'>这封信会出现在信箱墙上，被路过的人读到。不留下名字，只留下心情。</Text>
+      </View>
+
+      <View className='guide'>
+        <View className='guide__head' onClick={() => setTipsOpen(!tipsOpen)}>
+          <Text className='guide__title'>写之前，先看一眼</Text>
+          <Text className='guide__toggle'>{tipsOpen ? '收起' : '展开'}</Text>
+        </View>
+        {tipsOpen && (
+          <View className='guide__body'>
+            <Text className='guide__item'>适合写什么：具体发生的事 + 你当时的真实感受，越具体越容易被读懂。</Text>
+            <Text className='guide__item'>不要写什么：真实姓名、联系方式、住址、学校、公司、证件号码，以及他人的隐私。</Text>
+            <Text className='guide__item'>投递之后这封信会公开可见，路过的陌生人都能读到。</Text>
+            <Text className='guide__item'>不符合内容规范（人身攻击、广告导流、涉及隐私等）的信件会被隐藏。</Text>
+          </View>
+        )}
       </View>
 
       <View className='paper'>
@@ -80,6 +96,14 @@ export default function Write() {
         onClick={handleSubmit}
       >
         <Text className='write__submit-text'>{submitting ? '正在投递…' : '投进信箱'}</Text>
+      </View>
+
+      <View className='crisis'>
+        <Text className='crisis__title'>如果你现在很难撑住</Text>
+        <Text className='crisis__body'>树洞会听，但它不能替代专业帮助。如果你正被强烈的情绪困住，或出现了伤害自己的念头，请先联系身边可信的人，也可以拨打心理援助热线：</Text>
+        <Text className='crisis__phone'>全国 12356（心理援助热线）</Text>
+        <Text className='crisis__phone'>北京 010-82951332</Text>
+        <Text className='crisis__note'>情况紧急时请拨打 120 或前往最近的医院急诊。你值得被认真地接住。</Text>
       </View>
     </View>
   )

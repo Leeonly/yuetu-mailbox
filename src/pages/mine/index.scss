@@ -77,6 +77,12 @@
   border: 1rpx solid #F0E5D4;
   border-radius: 28rpx;
 
+  /* 被隐藏的信：作者仍能看到，给一个浅色标记 */
+  &--hidden {
+    border-color: #E6D6C6;
+    background-color: #FBF7F0;
+  }
+
   &__top {
     display: flex;
     flex-direction: row;
@@ -87,6 +93,16 @@
   &__time {
     font-size: 24rpx;
     color: #B3A596;
+  }
+
+  &__badge {
+    display: block;
+    margin-top: 16rpx;
+    padding: 8rpx 16rpx;
+    font-size: 22rpx;
+    color: #A6988A;
+    background-color: #F3EBDE;
+    border-radius: 8rpx;
   }
 
   &__content {
@@ -101,10 +117,24 @@
     -webkit-box-orient: vertical;
   }
 
-  &__stat {
-    display: block;
+  &__footer {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
     margin-top: 18rpx;
+  }
+
+  &__stat {
     font-size: 24rpx;
     color: #A6988A;
+  }
+
+  &__withdraw {
+    padding: 6rpx 24rpx;
+    font-size: 24rpx;
+    color: #B07A52;
+    border: 1rpx solid #EADFCF;
+    border-radius: 999rpx;
   }
 }

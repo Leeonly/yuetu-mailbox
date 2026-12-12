@@ -11,6 +11,8 @@ export interface Letter {
   replyCount: number
   liked: boolean
   createdAt: string
+  /** 1=公开 0=被隐藏（仅作者可见） 2=作者已撤回 */
+  status?: number
 }
 
 export interface Reply {
@@ -75,7 +77,7 @@ export function formatTime(value: string): string {
 
 let cloudInitialized = false
 
-function callCloud<T>(path: string, method: 'GET' | 'POST', data?: Record<string, unknown>): Promise<T> {
+function callCloud<T>(path: string, method: 'GET' | 'POST' | 'DELETE', data?: Record<string, unknown>): Promise<T> {
   const cloud = (Taro as unknown as { cloud?: { callContainer?: Function; init?: Function } }).cloud
   if (!cloud || typeof cloud.callContainer !== 'function') {
     return Promise.reject(new Error('当前基础库不支持云托管调用，请升级微信版本'))
@@ -187,11 +189,26 @@ export async function createLetter(payload: { content: string; mood: MoodKey }):
     likeCount: 0,
     replyCount: 0,
     liked: false,
-    createdAt: new Date().toISOString()
+    createdAt: new Date().toISOString(),
+    status: 1
   }
   mockLetters.unshift(letter)
   mockReplies[letter.id] = []
   return { id: letter.id }
+}
+
+/** 撤回自己公开的信（后端软删除，撤回后从列表与信箱墙消失） */
+export async function withdrawLetter(id: number): Promise<void> {
+  if (!useMock) {
+    await callCloud<{ ok: boolean }>(`/api/letters/${id}`, 'DELETE')
+    return
+  }
+  const index = mockLetters.findIndex(item => item.id === id)
+  if (index < 0) {
+    throw new Error('这封信已经不在了')
+  }
+  mockLetters.splice(index, 1)
+  mockReplies[id] = []
 }
 
 export async function toggleLike(id: number): Promise<{ liked: boolean; likeCount: number }> {

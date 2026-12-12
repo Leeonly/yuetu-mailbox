@@ -34,7 +34,7 @@ app.MapGet("/api/letters", async (Database db, HttpContext ctx, string? mood, in
     await using var conn = await db.OpenAsync();
     await using var cmd = conn.CreateCommand();
     cmd.CommandText = $"""
-        SELECT t.id, t.nickname, t.content, t.mood, t.like_count, t.reply_count, t.created_at,
+        SELECT t.id, t.nickname, t.content, t.mood, t.like_count, t.reply_count, t.status, t.created_at,
                EXISTS(SELECT 1 FROM letter_likes l WHERE l.letter_id = t.id AND l.open_id = @openId) AS liked
         FROM letters t
         WHERE t.status = 1 {(filterMood is null ? string.Empty : "AND t.mood = @mood")}
@@ -69,10 +69,10 @@ app.MapGet("/api/letters/mine", async (Database db, HttpContext ctx, int page = 
     await using var conn = await db.OpenAsync();
     await using var cmd = conn.CreateCommand();
     cmd.CommandText = """
-        SELECT t.id, t.nickname, t.content, t.mood, t.like_count, t.reply_count, t.created_at,
+        SELECT t.id, t.nickname, t.content, t.mood, t.like_count, t.reply_count, t.status, t.created_at,
                EXISTS(SELECT 1 FROM letter_likes l WHERE l.letter_id = t.id AND l.open_id = @openId) AS liked
         FROM letters t
-        WHERE t.open_id = @openId
+        WHERE t.open_id = @openId AND t.status <> 2
         ORDER BY t.id DESC
         LIMIT @limit OFFSET @offset
         """;
@@ -100,10 +100,10 @@ app.MapGet("/api/letters/{id:long}", async (Database db, HttpContext ctx, long i
     await using (var cmd = conn.CreateCommand())
     {
         cmd.CommandText = """
-            SELECT t.id, t.nickname, t.content, t.mood, t.like_count, t.reply_count, t.created_at,
+            SELECT t.id, t.nickname, t.content, t.mood, t.like_count, t.reply_count, t.status, t.created_at,
                    EXISTS(SELECT 1 FROM letter_likes l WHERE l.letter_id = t.id AND l.open_id = @openId) AS liked
             FROM letters t
-            WHERE t.id = @id AND t.status = 1
+            WHERE t.id = @id AND t.status <> 2 AND (t.status = 1 OR t.open_id = @openId)
             """;
         cmd.Parameters.AddWithValue("@id", id);
         cmd.Parameters.AddWithValue("@openId", openId);
@@ -179,6 +179,27 @@ app.MapPost("/api/letters", async (Database db, ContentGuard guard, HttpContext 
     var id = Convert.ToInt64(await idQuery.ExecuteScalarAsync());
 
     return Results.Ok(new { id, mood });
+});
+
+// 撤回自己的信（软删除：status 置为 2，不再出现在任何列表与详情里）
+app.MapDelete("/api/letters/{id:long}", async (Database db, HttpContext ctx, long id) =>
+{
+    var openId = CurrentOpenId(ctx);
+    await using var conn = await db.OpenAsync();
+    await using var cmd = conn.CreateCommand();
+    cmd.CommandText = """
+        UPDATE letters SET status = 2
+        WHERE id = @id AND open_id = @openId AND status <> 2
+        """;
+    cmd.Parameters.AddWithValue("@id", id);
+    cmd.Parameters.AddWithValue("@openId", openId);
+    var affected = await cmd.ExecuteNonQueryAsync();
+    if (affected == 0)
+    {
+        return Results.NotFound(new { message = "这封信已经不在了" });
+    }
+
+    return Results.Ok(new { ok = true });
 });
 
 // 点赞 / 取消点赞
@@ -303,7 +324,8 @@ static LetterDto ReadLetter(MySqlDataReader reader) => new(
     reader.GetInt32("like_count"),
     reader.GetInt32("reply_count"),
     reader.GetInt64("liked") == 1,
-    reader.GetDateTime("created_at"));
+    reader.GetDateTime("created_at"),
+    reader.GetInt32("status"));
 
 internal sealed record LetterDto(
     long Id,
@@ -313,7 +335,8 @@ internal sealed record LetterDto(
     int LikeCount,
     int ReplyCount,
     bool Liked,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    int Status);
 
 internal sealed record ReplyDto(long Id, string Nickname, string Content, DateTime CreatedAt);
 

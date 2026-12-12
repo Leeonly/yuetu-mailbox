@@ -98,7 +98,7 @@ function callCloud<T>(path: string, method: 'GET' | 'POST', data?: Record<string
     })
     .then((res: { statusCode: number; data: any }) => {
       if (res.statusCode >= 400) {
-        throw new Error(res.data?.message ?? '请求失败，请稍后再试')
+        throw new Error((res.data && res.data.message) || '请求失败，请稍后再试')
       }
       return res.data as T
     })
@@ -172,7 +172,7 @@ export async function getLetter(id: number): Promise<LetterDetail> {
   if (!letter) {
     throw new Error('这封信已经不在了')
   }
-  return { letter, replies: mockReplies[id] ?? [] }
+  return { letter, replies: mockReplies[id] || [] }
 }
 
 export async function createLetter(payload: { content: string; mood: MoodKey }): Promise<{ id: number }> {
@@ -217,7 +217,7 @@ export async function createReply(id: number, content: string): Promise<{ id: nu
     content,
     createdAt: new Date().toISOString()
   }
-  mockReplies[id] = [...(mockReplies[id] ?? []), reply]
+  mockReplies[id] = [...(mockReplies[id] || []), reply]
   const letter = mockLetters.find(item => item.id === id)
   if (letter) {
     letter.replyCount += 1

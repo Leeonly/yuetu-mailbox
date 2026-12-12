@@ -1,0 +1,321 @@
+using MySqlConnector;
+using YuetuApi;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddSingleton<Database>();
+builder.Services.AddHttpClient<ContentGuard>();
+
+var app = builder.Build();
+
+try
+{
+    await app.Services.GetRequiredService<Database>().EnsureSchemaAsync();
+    app.Logger.LogInformation("数据表检查完成");
+}
+catch (Exception ex)
+{
+    app.Logger.LogError(ex, "数据表初始化失败，服务继续启动");
+}
+
+app.MapGet("/api/health", () => Results.Ok(new { ok = true, now = DateTime.UtcNow }));
+
+// 信箱墙（公开信件列表）
+app.MapGet("/api/letters", async (Database db, HttpContext ctx, string? mood, int page = 1, int pageSize = 10) =>
+{
+    page = Math.Max(1, page);
+    pageSize = Math.Clamp(pageSize, 1, 30);
+    var openId = CurrentOpenId(ctx);
+    var filterMood = NormalizeMood(mood);
+
+    await using var conn = await db.OpenAsync();
+    await using var cmd = conn.CreateCommand();
+    cmd.CommandText = $"""
+        SELECT t.id, t.nickname, t.content, t.mood, t.like_count, t.reply_count, t.created_at,
+               EXISTS(SELECT 1 FROM letter_likes l WHERE l.letter_id = t.id AND l.open_id = @openId) AS liked
+        FROM letters t
+        WHERE t.status = 1 {(filterMood is null ? string.Empty : "AND t.mood = @mood")}
+        ORDER BY t.id DESC
+        LIMIT @limit OFFSET @offset
+        """;
+    cmd.Parameters.AddWithValue("@openId", openId);
+    cmd.Parameters.AddWithValue("@limit", pageSize);
+    cmd.Parameters.AddWithValue("@offset", (page - 1) * pageSize);
+    if (filterMood is not null)
+    {
+        cmd.Parameters.AddWithValue("@mood", filterMood);
+    }
+
+    var items = new List<LetterDto>();
+    await using var reader = await cmd.ExecuteReaderAsync();
+    while (await reader.ReadAsync())
+    {
+        items.Add(ReadLetter(reader));
+    }
+
+    return Results.Ok(new { items, page, pageSize, hasMore = items.Count == pageSize });
+});
+
+// 我的投递
+app.MapGet("/api/letters/mine", async (Database db, HttpContext ctx, int page = 1, int pageSize = 10) =>
+{
+    page = Math.Max(1, page);
+    pageSize = Math.Clamp(pageSize, 1, 30);
+    var openId = CurrentOpenId(ctx);
+
+    await using var conn = await db.OpenAsync();
+    await using var cmd = conn.CreateCommand();
+    cmd.CommandText = """
+        SELECT t.id, t.nickname, t.content, t.mood, t.like_count, t.reply_count, t.created_at,
+               EXISTS(SELECT 1 FROM letter_likes l WHERE l.letter_id = t.id AND l.open_id = @openId) AS liked
+        FROM letters t
+        WHERE t.open_id = @openId
+        ORDER BY t.id DESC
+        LIMIT @limit OFFSET @offset
+        """;
+    cmd.Parameters.AddWithValue("@openId", openId);
+    cmd.Parameters.AddWithValue("@limit", pageSize);
+    cmd.Parameters.AddWithValue("@offset", (page - 1) * pageSize);
+
+    var items = new List<LetterDto>();
+    await using var reader = await cmd.ExecuteReaderAsync();
+    while (await reader.ReadAsync())
+    {
+        items.Add(ReadLetter(reader));
+    }
+
+    return Results.Ok(new { items, page, pageSize, hasMore = items.Count == pageSize });
+});
+
+// 信件详情（含回信）
+app.MapGet("/api/letters/{id:long}", async (Database db, HttpContext ctx, long id) =>
+{
+    var openId = CurrentOpenId(ctx);
+    await using var conn = await db.OpenAsync();
+
+    LetterDto? letter = null;
+    await using (var cmd = conn.CreateCommand())
+    {
+        cmd.CommandText = """
+            SELECT t.id, t.nickname, t.content, t.mood, t.like_count, t.reply_count, t.created_at,
+                   EXISTS(SELECT 1 FROM letter_likes l WHERE l.letter_id = t.id AND l.open_id = @openId) AS liked
+            FROM letters t
+            WHERE t.id = @id AND t.status = 1
+            """;
+        cmd.Parameters.AddWithValue("@id", id);
+        cmd.Parameters.AddWithValue("@openId", openId);
+        await using var reader = await cmd.ExecuteReaderAsync();
+        if (await reader.ReadAsync())
+        {
+            letter = ReadLetter(reader);
+        }
+    }
+
+    if (letter is null)
+    {
+        return Results.NotFound(new { message = "这封信已经不在了" });
+    }
+
+    var replies = new List<ReplyDto>();
+    await using (var cmd = conn.CreateCommand())
+    {
+        cmd.CommandText = """
+            SELECT id, nickname, content, created_at
+            FROM letter_replies
+            WHERE letter_id = @id AND status = 1
+            ORDER BY id ASC
+            LIMIT 100
+            """;
+        cmd.Parameters.AddWithValue("@id", id);
+        await using var reader = await cmd.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            replies.Add(new ReplyDto(
+                reader.GetInt64("id"),
+                reader.GetString("nickname"),
+                reader.GetString("content"),
+                reader.GetDateTime("created_at")));
+        }
+    }
+
+    return Results.Ok(new { letter, replies });
+});
+
+// 投递一封信
+app.MapPost("/api/letters", async (Database db, ContentGuard guard, HttpContext ctx, CreateLetterRequest request) =>
+{
+    var content = (request.Content ?? string.Empty).Trim();
+    if (content.Length < 5 || content.Length > 1000)
+    {
+        return Results.BadRequest(new { message = "信件内容需在 5 到 1000 字之间" });
+    }
+
+    var mood = NormalizeMood(request.Mood) ?? "calm";
+    var openId = CurrentOpenId(ctx);
+
+    var rejected = await guard.CheckAsync(content, openId);
+    if (rejected is not null)
+    {
+        return Results.BadRequest(new { message = rejected });
+    }
+
+    await using var conn = await db.OpenAsync();
+    await using var insert = conn.CreateCommand();
+    insert.CommandText = """
+        INSERT INTO letters (open_id, nickname, content, mood)
+        VALUES (@openId, @nickname, @content, @mood)
+        """;
+    insert.Parameters.AddWithValue("@openId", openId);
+    insert.Parameters.AddWithValue("@nickname", ContentGuard.NewNickname());
+    insert.Parameters.AddWithValue("@content", content);
+    insert.Parameters.AddWithValue("@mood", mood);
+    await insert.ExecuteNonQueryAsync();
+
+    await using var idQuery = conn.CreateCommand();
+    idQuery.CommandText = "SELECT LAST_INSERT_ID()";
+    var id = Convert.ToInt64(await idQuery.ExecuteScalarAsync());
+
+    return Results.Ok(new { id, mood });
+});
+
+// 点赞 / 取消点赞
+app.MapPost("/api/letters/{id:long}/like", async (Database db, HttpContext ctx, long id) =>
+{
+    var openId = CurrentOpenId(ctx);
+    await using var conn = await db.OpenAsync();
+
+    await using var insert = conn.CreateCommand();
+    insert.CommandText = "INSERT IGNORE INTO letter_likes (letter_id, open_id) VALUES (@id, @openId)";
+    insert.Parameters.AddWithValue("@id", id);
+    insert.Parameters.AddWithValue("@openId", openId);
+    var inserted = await insert.ExecuteNonQueryAsync();
+
+    var liked = inserted > 0;
+    await using var counter = conn.CreateCommand();
+    counter.CommandText = liked
+        ? "UPDATE letters SET like_count = like_count + 1 WHERE id = @id"
+        : "UPDATE letters SET like_count = GREATEST(like_count - 1, 0) WHERE id = @id";
+    counter.Parameters.AddWithValue("@id", id);
+    await counter.ExecuteNonQueryAsync();
+
+    await using var query = conn.CreateCommand();
+    query.CommandText = "SELECT like_count FROM letters WHERE id = @id";
+    query.Parameters.AddWithValue("@id", id);
+    var likeCount = Convert.ToInt32(await query.ExecuteScalarAsync() ?? 0);
+
+    return Results.Ok(new { liked, likeCount });
+});
+
+// 回信
+app.MapPost("/api/letters/{id:long}/replies", async (Database db, ContentGuard guard, HttpContext ctx, long id, ReplyRequest request) =>
+{
+    var content = (request.Content ?? string.Empty).Trim();
+    if (content.Length < 1 || content.Length > 200)
+    {
+        return Results.BadRequest(new { message = "回信内容需在 1 到 200 字之间" });
+    }
+
+    var openId = CurrentOpenId(ctx);
+    var rejected = await guard.CheckAsync(content, openId);
+    if (rejected is not null)
+    {
+        return Results.BadRequest(new { message = rejected });
+    }
+
+    await using var conn = await db.OpenAsync();
+    await using var insert = conn.CreateCommand();
+    insert.CommandText = """
+        INSERT INTO letter_replies (letter_id, open_id, nickname, content)
+        SELECT @id, @openId, @nickname, @content FROM letters WHERE id = @id AND status = 1
+        """;
+    insert.Parameters.AddWithValue("@id", id);
+    insert.Parameters.AddWithValue("@openId", openId);
+    insert.Parameters.AddWithValue("@nickname", ContentGuard.NewNickname());
+    insert.Parameters.AddWithValue("@content", content);
+    var affected = await insert.ExecuteNonQueryAsync();
+    if (affected == 0)
+    {
+        return Results.NotFound(new { message = "这封信已经不在了" });
+    }
+
+    await using var counter = conn.CreateCommand();
+    counter.CommandText = "UPDATE letters SET reply_count = reply_count + 1 WHERE id = @id";
+    counter.Parameters.AddWithValue("@id", id);
+    await counter.ExecuteNonQueryAsync();
+
+    await using var idQuery = conn.CreateCommand();
+    idQuery.CommandText = "SELECT LAST_INSERT_ID()";
+    var replyId = Convert.ToInt64(await idQuery.ExecuteScalarAsync());
+
+    return Results.Ok(new { id = replyId });
+});
+
+// 举报
+app.MapPost("/api/letters/{id:long}/report", async (Database db, HttpContext ctx, long id, ReportRequest request) =>
+{
+    var reason = (request.Reason ?? "其他").Trim();
+    if (reason.Length > 100)
+    {
+        reason = reason[..100];
+    }
+
+    await using var conn = await db.OpenAsync();
+    await using var cmd = conn.CreateCommand();
+    cmd.CommandText = """
+        INSERT INTO letter_reports (letter_id, open_id, reason)
+        VALUES (@id, @openId, @reason)
+        """;
+    cmd.Parameters.AddWithValue("@id", id);
+    cmd.Parameters.AddWithValue("@openId", CurrentOpenId(ctx));
+    cmd.Parameters.AddWithValue("@reason", reason);
+    await cmd.ExecuteNonQueryAsync();
+
+    return Results.Ok(new { reported = true });
+});
+
+app.Run();
+
+static string CurrentOpenId(HttpContext ctx)
+{
+    var header = ctx.Request.Headers["X-WX-OPENID"].FirstOrDefault();
+    return string.IsNullOrWhiteSpace(header) ? "local-dev-openid" : header;
+}
+
+static string? NormalizeMood(string? mood)
+{
+    if (string.IsNullOrWhiteSpace(mood) || mood == "all")
+    {
+        return null;
+    }
+
+    var value = mood.Trim().ToLowerInvariant();
+    return value is "warm" or "lonely" or "hopeful" or "tired" or "calm" ? value : null;
+}
+
+static LetterDto ReadLetter(MySqlDataReader reader) => new(
+    reader.GetInt64("id"),
+    reader.GetString("nickname"),
+    reader.GetString("content"),
+    reader.GetString("mood"),
+    reader.GetInt32("like_count"),
+    reader.GetInt32("reply_count"),
+    reader.GetInt64("liked") == 1,
+    reader.GetDateTime("created_at"));
+
+internal sealed record LetterDto(
+    long Id,
+    string Nickname,
+    string Content,
+    string Mood,
+    int LikeCount,
+    int ReplyCount,
+    bool Liked,
+    DateTime CreatedAt);
+
+internal sealed record ReplyDto(long Id, string Nickname, string Content, DateTime CreatedAt);
+
+internal sealed record CreateLetterRequest(string? Content, string? Mood);
+
+internal sealed record ReplyRequest(string? Content);
+
+internal sealed record ReportRequest(string? Reason);

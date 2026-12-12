@@ -1,0 +1,225 @@
+import Taro from '@tarojs/taro'
+
+export type MoodKey = 'warm' | 'lonely' | 'hopeful' | 'tired' | 'calm'
+
+export interface Letter {
+  id: number
+  nickname: string
+  content: string
+  mood: MoodKey
+  likeCount: number
+  replyCount: number
+  liked: boolean
+  createdAt: string
+}
+
+export interface Reply {
+  id: number
+  nickname: string
+  content: string
+  createdAt: string
+}
+
+export interface LetterDetail {
+  letter: Letter
+  replies: Reply[]
+}
+
+export interface LetterPage {
+  items: Letter[]
+  page: number
+  pageSize: number
+  hasMore: boolean
+}
+
+/** 云托管环境与服务名，部署后无需改动 */
+const CLOUD_ENV = 'prod-d3ggen39m6dfe3943'
+const CLOUD_SERVICE = 'dotnet-huov-001'
+
+/** H5 预览没有云托管环境，使用本地模拟数据；小程序端走真实接口 */
+export const useMock = process.env.TARO_ENV === 'h5'
+
+export const MOODS: Array<{ key: MoodKey | 'all'; label: string }> = [
+  { key: 'all', label: '全部' },
+  { key: 'warm', label: '温暖' },
+  { key: 'lonely', label: '孤独' },
+  { key: 'hopeful', label: '期待' },
+  { key: 'tired', label: '疲惫' },
+  { key: 'calm', label: '平静' }
+]
+
+export const MOOD_LABEL: Record<string, string> = MOODS.reduce<Record<string, string>>((acc, item) => {
+  acc[item.key] = item.label
+  return acc
+}, {})
+
+export function formatTime(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) {
+    return ''
+  }
+  const diff = Date.now() - date.getTime()
+  if (diff < 60 * 1000) {
+    return '刚刚'
+  }
+  if (diff < 60 * 60 * 1000) {
+    return `${Math.floor(diff / 60000)} 分钟前`
+  }
+  if (diff < 24 * 60 * 60 * 1000) {
+    return `${Math.floor(diff / 3600000)} 小时前`
+  }
+  const month = `${date.getMonth() + 1}`.padStart(2, '0')
+  const day = `${date.getDate()}`.padStart(2, '0')
+  return `${month}-${day} ${`${date.getHours()}`.padStart(2, '0')}:${`${date.getMinutes()}`.padStart(2, '0')}`
+}
+
+function callCloud<T>(path: string, method: 'GET' | 'POST', data?: Record<string, unknown>): Promise<T> {
+  const cloud = (Taro as unknown as { cloud?: { callContainer?: Function } }).cloud
+  if (!cloud || typeof cloud.callContainer !== 'function') {
+    return Promise.reject(new Error('当前基础库不支持云托管调用，请升级微信版本'))
+  }
+  return cloud
+    .callContainer({
+      config: { env: CLOUD_ENV },
+      path,
+      method,
+      header: {
+        'X-WX-SERVICE': CLOUD_SERVICE,
+        'content-type': 'application/json'
+      },
+      data
+    })
+    .then((res: { statusCode: number; data: any }) => {
+      if (res.statusCode >= 400) {
+        throw new Error(res.data?.message ?? '请求失败，请稍后再试')
+      }
+      return res.data as T
+    })
+}
+
+// ---------- H5 预览用的本地模拟数据 ----------
+
+const mockLetters: Letter[] = [
+  {
+    id: 101,
+    nickname: '夜航的旅人',
+    content: '今天在地铁里看见一个姑娘抱着一束快蔫掉的向日葵，她说要送给明天的自己。我忽然也想给三年后的我写点什么。',
+    mood: 'warm',
+    likeCount: 32,
+    replyCount: 2,
+    liked: false,
+    createdAt: new Date(Date.now() - 1000 * 60 * 24).toISOString()
+  },
+  {
+    id: 102,
+    nickname: '雾里听雨',
+    content: '加班到十一点，回家路上便利店的灯还亮着。买了一杯热豆浆，一个人喝完才上楼。',
+    mood: 'lonely',
+    likeCount: 18,
+    replyCount: 1,
+    liked: false,
+    createdAt: new Date(Date.now() - 1000 * 60 * 90).toISOString()
+  },
+  {
+    id: 103,
+    nickname: '数星星',
+    content: '面试的第五家终于给了 offer。想告诉去年那个在出租屋里哭了一整晚的自己，你没有白熬。',
+    mood: 'hopeful',
+    likeCount: 56,
+    replyCount: 3,
+    liked: true,
+    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 5).toISOString()
+  }
+]
+
+const mockReplies: Record<number, Reply[]> = {
+  101: [{ id: 1, nickname: '旧铁盒', content: '向日葵会记得你的，慢慢写就好。', createdAt: new Date(Date.now() - 600000).toISOString() }],
+  102: [{ id: 2, nickname: '南风', content: '热豆浆很好，明天也记得喝。', createdAt: new Date(Date.now() - 300000).toISOString() }],
+  103: []
+}
+
+let mockNextId = 200
+
+export async function listLetters(params: { mood?: string; page?: number; pageSize?: number }): Promise<LetterPage> {
+  const { mood = 'all', page = 1, pageSize = 10 } = params
+  if (!useMock) {
+    const query = `mood=${mood}&page=${page}&pageSize=${pageSize}`
+    return callCloud<LetterPage>(`/api/letters?${query}`, 'GET')
+  }
+  const filtered = mood === 'all' ? mockLetters : mockLetters.filter(item => item.mood === mood)
+  return { items: filtered.slice(0, pageSize), page, pageSize, hasMore: false }
+}
+
+export async function listMine(): Promise<LetterPage> {
+  if (!useMock) {
+    return callCloud<LetterPage>('/api/letters/mine?page=1&pageSize=30', 'GET')
+  }
+  return { items: mockLetters.filter(item => item.id >= 200), page: 1, pageSize: 30, hasMore: false }
+}
+
+export async function getLetter(id: number): Promise<LetterDetail> {
+  if (!useMock) {
+    return callCloud<LetterDetail>(`/api/letters/${id}`, 'GET')
+  }
+  const letter = mockLetters.find(item => item.id === id)
+  if (!letter) {
+    throw new Error('这封信已经不在了')
+  }
+  return { letter, replies: mockReplies[id] ?? [] }
+}
+
+export async function createLetter(payload: { content: string; mood: MoodKey }): Promise<{ id: number }> {
+  if (!useMock) {
+    return callCloud<{ id: number }>('/api/letters', 'POST', payload)
+  }
+  const letter: Letter = {
+    id: mockNextId++,
+    nickname: '雾里放空',
+    content: payload.content,
+    mood: payload.mood,
+    likeCount: 0,
+    replyCount: 0,
+    liked: false,
+    createdAt: new Date().toISOString()
+  }
+  mockLetters.unshift(letter)
+  mockReplies[letter.id] = []
+  return { id: letter.id }
+}
+
+export async function toggleLike(id: number): Promise<{ liked: boolean; likeCount: number }> {
+  if (!useMock) {
+    return callCloud<{ liked: boolean; likeCount: number }>(`/api/letters/${id}/like`, 'POST')
+  }
+  const letter = mockLetters.find(item => item.id === id)
+  if (!letter) {
+    throw new Error('这封信已经不在了')
+  }
+  letter.liked = !letter.liked
+  letter.likeCount = Math.max(0, letter.likeCount + (letter.liked ? 1 : -1))
+  return { liked: letter.liked, likeCount: letter.likeCount }
+}
+
+export async function createReply(id: number, content: string): Promise<{ id: number }> {
+  if (!useMock) {
+    return callCloud<{ id: number }>(`/api/letters/${id}/replies`, 'POST', { content })
+  }
+  const reply: Reply = {
+    id: Date.now(),
+    nickname: '赶路的我',
+    content,
+    createdAt: new Date().toISOString()
+  }
+  mockReplies[id] = [...(mockReplies[id] ?? []), reply]
+  const letter = mockLetters.find(item => item.id === id)
+  if (letter) {
+    letter.replyCount += 1
+  }
+  return { id: reply.id }
+}
+
+export async function reportLetter(id: number, reason: string): Promise<void> {
+  if (!useMock) {
+    await callCloud(`/api/letters/${id}/report`, 'POST', { reason })
+  }
+}

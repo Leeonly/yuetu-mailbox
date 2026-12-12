@@ -1,0 +1,119 @@
+.write {
+  min-height: 100vh;
+  padding: 32rpx 32rpx 160rpx;
+  background: linear-gradient(180deg, #FDF2DE 0%, #FBF4E6 60%, #F6EEE2 100%);
+
+  &__intro {
+    display: flex;
+    flex-direction: column;
+    padding: 16rpx 8rpx 28rpx;
+  }
+
+  &__title {
+    font-size: 40rpx;
+    font-weight: 700;
+    color: #4A3F35;
+  }
+
+  &__desc {
+    margin-top: 12rpx;
+    font-size: 26rpx;
+    line-height: 40rpx;
+    color: #9C8B7A;
+  }
+
+  &__label {
+    font-size: 28rpx;
+    font-weight: 600;
+    color: #6B5C4C;
+  }
+
+  &__mood {
+    margin-top: 40rpx;
+    padding: 0 8rpx;
+  }
+
+  &__moods {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-top: 20rpx;
+  }
+
+  &__mood-item {
+    margin: 0 16rpx 16rpx 0;
+    padding: 14rpx 32rpx;
+    background-color: rgba(255, 255, 255, 0.75);
+    border: 1rpx solid #EADFCF;
+    border-radius: 999rpx;
+
+    &--active {
+      background-color: #4A3F35;
+      border-color: #4A3F35;
+    }
+  }
+
+  &__mood-text {
+    font-size: 26rpx;
+    color: #6B5C4C;
+  }
+
+  &__mood-item--active &__mood-text {
+    color: #FDF2DE;
+    font-weight: 600;
+  }
+
+  &__submit {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 96rpx;
+    margin-top: 56rpx;
+    background: linear-gradient(135deg, #E8A65B 0%, #D98B3F 100%);
+    border-radius: 999rpx;
+    box-shadow: 0 12rpx 32rpx rgba(217, 139, 63, 0.32);
+
+    &--busy {
+      opacity: 0.7;
+    }
+  }
+
+  &__submit-text {
+    font-size: 32rpx;
+    font-weight: 600;
+    color: #FFFFFF;
+  }
+}
+
+.paper {
+  padding: 28rpx 32rpx 20rpx;
+  background-color: #FFFDF8;
+  border: 1rpx solid #F0E5D4;
+  border-radius: 28rpx;
+  box-shadow: 0 8rpx 24rpx rgba(122, 96, 64, 0.06);
+
+  &__input {
+    width: 100%;
+    min-height: 420rpx;
+    font-size: 30rpx;
+    line-height: 48rpx;
+    color: #4A3F35;
+  }
+
+  &__placeholder {
+    color: #BCAE9C;
+  }
+
+  &__footer {
+    display: flex;
+    flex-direction: row;
+    justify-content: flex-end;
+    padding-top: 12rpx;
+    border-top: 1rpx dashed #EFE3D2;
+  }
+
+  &__count {
+    font-size: 24rpx;
+    color: #B3A596;
+  }
+}

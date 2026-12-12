@@ -1,0 +1,62 @@
+page,
+body {
+  background-color: #FBF4E6;
+  color: #4A3F35;
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
+}
+
+view,
+text,
+textarea,
+input {
+  box-sizing: border-box;
+}
+
+.mood-tag {
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+
+  &__text {
+    font-size: 22rpx;
+  }
+
+  &--warm {
+    background-color: #FCE9D2;
+  }
+
+  &--warm &__text {
+    color: #C98A4B;
+  }
+
+  &--lonely {
+    background-color: #E3EDF2;
+  }
+
+  &--lonely &__text {
+    color: #5F8494;
+  }
+
+  &--hopeful {
+    background-color: #E6F0E1;
+  }
+
+  &--hopeful &__text {
+    color: #6E9060;
+  }
+
+  &--tired {
+    background-color: #EDE7F2;
+  }
+
+  &--tired &__text {
+    color: #7E6E96;
+  }
+
+  &--calm {
+    background-color: #F1ECE4;
+  }
+
+  &--calm &__text {
+    color: #8C7A66;
+  }
+}

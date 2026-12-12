@@ -54,6 +54,20 @@
     font-weight: 600;
     color: #FFFFFF;
   }
+
+  &__footer {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 48rpx;
+    padding: 24rpx 0;
+  }
+
+  &__footer-text {
+    font-size: 26rpx;
+    color: #A6988A;
+    text-decoration: underline;
+  }
 }
 
 .mine-card {

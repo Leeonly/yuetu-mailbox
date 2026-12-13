@@ -7,7 +7,7 @@ import Taro, {
   useShareTimeline
 } from '@tarojs/taro'
 import { useCallback, useRef, useState } from 'react'
-import { MOODS, MOOD_LABEL, formatTime, listLetters, useMock, type Letter } from '../../services/api'
+import { MOODS, MOOD_LABEL, formatTime, listLetters, listMine, useMock, type Letter } from '../../services/api'
 import logo from '../../assets/logo.png'
 import './index.scss'
 
@@ -15,6 +15,47 @@ import './index.scss'
 const PAGE_SIZE = 20
 /** 本地缓存键前缀，按情绪筛选分键，如 letters:cache:all */
 const CACHE_PREFIX = 'letters:cache:'
+/** 上次查看「我的投递」的时间，用来判断有没有新回信 */
+const NOTIFY_KEY = 'notify:lastSeen'
+/** 「我的」在 tabBar 里的序号 */
+const MINE_TAB_INDEX = 1
+
+/** 把时间字符串转成时间戳，解析不出来按 0 处理 */
+function toTimestamp(value: string): number {
+  const time = new Date(value).getTime()
+  return Number.isNaN(time) ? 0 : time
+}
+
+/** 检查有没有新回信，有就在「我的」上挂个徽标；任何异常都静默，不影响首页加载 */
+async function checkUnreadReplies() {
+  try {
+    // H5 预览等环境可能没有这些接口，先判断再调用
+    if (typeof Taro.setTabBarBadge !== 'function') {
+      return
+    }
+    const data = await listMine()
+    let latest = 0
+    data.items.forEach(item => {
+      const time = toTimestamp(item.lastReplyAt || '')
+      if (time > latest) {
+        latest = time
+      }
+    })
+    if (latest === 0) {
+      return
+    }
+    const seen = toTimestamp(String(Taro.getStorageSync(NOTIFY_KEY) || ''))
+    if (latest > seen) {
+      await Taro.setTabBarBadge({ index: MINE_TAB_INDEX, text: '新' })
+      return
+    }
+    if (typeof Taro.removeTabBarBadge === 'function') {
+      await Taro.removeTabBarBadge({ index: MINE_TAB_INDEX })
+    }
+  } catch (err) {
+    // 徽标只是提醒，取不到就当没有新回信
+  }
+}
 
 /** 读取某个情绪筛选下的本地缓存，读不到就返回空数组 */
 function readCache(mood: string): Letter[] {
@@ -104,6 +145,8 @@ export default function Index() {
 
   useDidShow(() => {
     load(mood)
+    // 顺带看看有没有新回信，失败也不影响列表
+    checkUnreadReplies()
   })
 
   usePullDownRefresh(async () => {

@@ -35,7 +35,8 @@ app.MapGet("/api/letters", async (Database db, HttpContext ctx, string? mood, in
     await using var cmd = conn.CreateCommand();
     cmd.CommandText = $"""
         SELECT t.id, t.nickname, t.content, t.mood, t.like_count, t.reply_count, t.status, t.created_at,
-               EXISTS(SELECT 1 FROM letter_likes l WHERE l.letter_id = t.id AND l.open_id = @openId) AS liked
+               EXISTS(SELECT 1 FROM letter_likes l WHERE l.letter_id = t.id AND l.open_id = @openId) AS liked,
+               (SELECT MAX(r.created_at) FROM letter_replies r WHERE r.letter_id = t.id AND r.status = 1) AS last_reply_at
         FROM letters t
         WHERE t.status = 1 {(filterMood is null ? string.Empty : "AND t.mood = @mood")}
         ORDER BY t.id DESC
@@ -70,7 +71,8 @@ app.MapGet("/api/letters/mine", async (Database db, HttpContext ctx, int page = 
     await using var cmd = conn.CreateCommand();
     cmd.CommandText = """
         SELECT t.id, t.nickname, t.content, t.mood, t.like_count, t.reply_count, t.status, t.created_at,
-               EXISTS(SELECT 1 FROM letter_likes l WHERE l.letter_id = t.id AND l.open_id = @openId) AS liked
+               EXISTS(SELECT 1 FROM letter_likes l WHERE l.letter_id = t.id AND l.open_id = @openId) AS liked,
+               (SELECT MAX(r.created_at) FROM letter_replies r WHERE r.letter_id = t.id AND r.status = 1) AS last_reply_at
         FROM letters t
         WHERE t.open_id = @openId AND t.status <> 2
         ORDER BY t.id DESC
@@ -101,7 +103,8 @@ app.MapGet("/api/letters/{id:long}", async (Database db, HttpContext ctx, long i
     {
         cmd.CommandText = """
             SELECT t.id, t.nickname, t.content, t.mood, t.like_count, t.reply_count, t.status, t.created_at,
-                   EXISTS(SELECT 1 FROM letter_likes l WHERE l.letter_id = t.id AND l.open_id = @openId) AS liked
+                   EXISTS(SELECT 1 FROM letter_likes l WHERE l.letter_id = t.id AND l.open_id = @openId) AS liked,
+                   (SELECT MAX(r.created_at) FROM letter_replies r WHERE r.letter_id = t.id AND r.status = 1) AS last_reply_at
             FROM letters t
             WHERE t.id = @id AND t.status <> 2 AND (t.status = 1 OR t.open_id = @openId)
             """;
@@ -341,7 +344,9 @@ static LetterDto ReadLetter(MySqlDataReader reader) => new(
     reader.GetInt32("reply_count"),
     reader.GetInt64("liked") == 1,
     reader.GetDateTime("created_at"),
-    reader.GetInt32("status"));
+    reader.GetInt32("status"),
+    // 还没有任何回信时子查询返回 NULL
+    reader.IsDBNull(reader.GetOrdinal("last_reply_at")) ? null : reader.GetDateTime("last_reply_at"));
 
 internal sealed record LetterDto(
     long Id,
@@ -352,7 +357,8 @@ internal sealed record LetterDto(
     int ReplyCount,
     bool Liked,
     DateTime CreatedAt,
-    int Status);
+    int Status,
+    DateTime? LastReplyAt);
 
 internal sealed record ReplyDto(long Id, string Nickname, string Content, DateTime CreatedAt);
 

@@ -4,6 +4,24 @@ import { useState } from 'react'
 import { MOOD_LABEL, formatTime, listMine, useMock, withdrawLetter, type Letter } from '../../services/api'
 import './index.scss'
 
+/** 「我的」在 tabBar 里的序号 */
+const MINE_TAB_INDEX = 1
+/** 上次查看「我的投递」的时间，与首页的未读回信判断共用 */
+const NOTIFY_KEY = 'notify:lastSeen'
+
+/** 看过「我的投递」就记下时间并清掉 tabBar 徽标，失败不影响页面 */
+async function markRepliesSeen() {
+  try {
+    Taro.setStorageSync(NOTIFY_KEY, new Date().toISOString())
+    // H5 预览等环境可能没有该接口
+    if (typeof Taro.removeTabBarBadge === 'function') {
+      await Taro.removeTabBarBadge({ index: MINE_TAB_INDEX })
+    }
+  } catch (err) {
+    // 徽标清理失败忽略即可
+  }
+}
+
 export default function Mine() {
   const [letters, setLetters] = useState<Letter[]>([])
   const [loading, setLoading] = useState(true)
@@ -15,6 +33,8 @@ export default function Mine() {
     try {
       const data = await listMine()
       setLetters(data.items)
+      // 信都看过了，顺手把新回信提示清掉
+      await markRepliesSeen()
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载失败，请稍后再试')
     } finally {
@@ -102,6 +122,13 @@ export default function Mine() {
           </View>
         </View>
       ))}
+
+      <View className='mine-guide'>
+        <Text className='mine-guide__title'>把悦途信箱收好</Text>
+        <Text className='mine-guide__text'>
+          微信首页下拉，点右上角「…」，选择「添加到我的小程序」，下次就能在下拉列表里直接进入。
+        </Text>
+      </View>
 
       <View className='mine__footer' onClick={() => Taro.navigateTo({ url: '/pages/agreement/index' })}>
         <Text className='mine__footer-text'>用户协议与隐私政策</Text>

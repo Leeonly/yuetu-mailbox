@@ -13,6 +13,8 @@ export interface Letter {
   createdAt: string
   /** 1=公开 0=被隐藏（仅作者可见） 2=作者已撤回 */
   status?: number
+  /** 最后一封有效回信的时间，没有回信时为空 */
+  lastReplyAt?: string
 }
 
 export interface Reply {

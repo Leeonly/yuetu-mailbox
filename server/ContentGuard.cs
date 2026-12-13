@@ -34,6 +34,14 @@ public sealed class ContentGuard
     {
         if (!Enabled)
         {
+            // 生产环境不允许在内容检测缺失时静默放行
+            if (string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Production",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogError("生产环境未配置 WX_APPID/WX_APPSECRET，内容安全检测不可用，已拒绝写入");
+                return "内容检测暂不可用，请稍后再试";
+            }
+
             _logger.LogWarning("未配置 WX_APPID/WX_APPSECRET，内容安全检测已跳过");
             return null;
         }
@@ -63,7 +71,14 @@ public sealed class ContentGuard
             var errcode = root.TryGetProperty("errcode", out var ec) ? ec.GetInt32() : 0;
             if (errcode != 0)
             {
-                _logger.LogWarning("msg_sec_check 调用失败: {Body}", body);
+                // 只记录 errcode，避免把响应体或带 access_token 的 URL 写进日志
+                _logger.LogWarning("msg_sec_check 调用失败: errcode={Errcode}", errcode);
+                // openid 不合法通常说明请求不是从微信小程序里发出来的
+                if (errcode == 40003)
+                {
+                    return "请从微信小程序内访问";
+                }
+
                 return "内容检测服务暂不可用，请稍后再试";
             }
 
@@ -95,7 +110,8 @@ public sealed class ContentGuard
             using var doc = JsonDocument.Parse(body);
             if (!doc.RootElement.TryGetProperty("access_token", out var tokenElement))
             {
-                _logger.LogWarning("获取 access_token 失败: {Body}", body);
+                var errcode = doc.RootElement.TryGetProperty("errcode", out var ec) ? ec.GetInt32() : -1;
+                _logger.LogWarning("获取 access_token 失败: errcode={Errcode}", errcode);
                 return null;
             }
 

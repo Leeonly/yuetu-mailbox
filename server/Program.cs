@@ -28,13 +28,15 @@ app.MapGet("/api/letters", async (Database db, HttpContext ctx, string? mood, in
 {
     page = Math.Max(1, page);
     pageSize = Math.Clamp(pageSize, 1, 30);
-    var openId = CurrentOpenId(ctx);
+    // 列表是公开可读的：拿不到 openid 时用空串参与 liked 判断（结果恒为 false）
+    TryOpenId(ctx, out var openId);
     var filterMood = NormalizeMood(mood);
 
     await using var conn = await db.OpenAsync();
     await using var cmd = conn.CreateCommand();
     cmd.CommandText = $"""
-        SELECT t.id, t.nickname, t.content, t.mood, t.like_count, t.reply_count, t.status, t.created_at,
+        SELECT t.id, t.nickname, t.content, t.mood, t.like_count, t.status, t.created_at,
+               (SELECT COUNT(*) FROM letter_replies r WHERE r.letter_id = t.id AND r.status = 1) AS reply_count,
                EXISTS(SELECT 1 FROM letter_likes l WHERE l.letter_id = t.id AND l.open_id = @openId) AS liked,
                (SELECT MAX(r.created_at) FROM letter_replies r WHERE r.letter_id = t.id AND r.status = 1) AS last_reply_at
         FROM letters t
@@ -63,14 +65,20 @@ app.MapGet("/api/letters", async (Database db, HttpContext ctx, string? mood, in
 // 我的投递
 app.MapGet("/api/letters/mine", async (Database db, HttpContext ctx, int page = 1, int pageSize = 10) =>
 {
+    // 我的投递属于写/私有操作，没有 openid 直接拒绝
+    if (!TryOpenId(ctx, out var openId))
+    {
+        return Results.Json(new { message = "请从微信小程序内访问" }, statusCode: 401);
+    }
+
     page = Math.Max(1, page);
     pageSize = Math.Clamp(pageSize, 1, 30);
-    var openId = CurrentOpenId(ctx);
 
     await using var conn = await db.OpenAsync();
     await using var cmd = conn.CreateCommand();
     cmd.CommandText = """
-        SELECT t.id, t.nickname, t.content, t.mood, t.like_count, t.reply_count, t.status, t.created_at,
+        SELECT t.id, t.nickname, t.content, t.mood, t.like_count, t.status, t.created_at,
+               (SELECT COUNT(*) FROM letter_replies r WHERE r.letter_id = t.id AND r.status = 1) AS reply_count,
                EXISTS(SELECT 1 FROM letter_likes l WHERE l.letter_id = t.id AND l.open_id = @openId) AS liked,
                (SELECT MAX(r.created_at) FROM letter_replies r WHERE r.letter_id = t.id AND r.status = 1) AS last_reply_at
         FROM letters t
@@ -95,14 +103,16 @@ app.MapGet("/api/letters/mine", async (Database db, HttpContext ctx, int page = 
 // 信件详情（含回信）
 app.MapGet("/api/letters/{id:long}", async (Database db, HttpContext ctx, long id) =>
 {
-    var openId = CurrentOpenId(ctx);
+    // 详情也是公开可读的：拿不到 openid 时用空串参与作者判断（隐藏信件一律 404）
+    TryOpenId(ctx, out var openId);
     await using var conn = await db.OpenAsync();
 
     LetterDto? letter = null;
     await using (var cmd = conn.CreateCommand())
     {
         cmd.CommandText = """
-            SELECT t.id, t.nickname, t.content, t.mood, t.like_count, t.reply_count, t.status, t.created_at,
+            SELECT t.id, t.nickname, t.content, t.mood, t.like_count, t.status, t.created_at,
+                   (SELECT COUNT(*) FROM letter_replies r WHERE r.letter_id = t.id AND r.status = 1) AS reply_count,
                    EXISTS(SELECT 1 FROM letter_likes l WHERE l.letter_id = t.id AND l.open_id = @openId) AS liked,
                    (SELECT MAX(r.created_at) FROM letter_replies r WHERE r.letter_id = t.id AND r.status = 1) AS last_reply_at
             FROM letters t
@@ -140,7 +150,8 @@ app.MapGet("/api/letters/{id:long}", async (Database db, HttpContext ctx, long i
                 reader.GetInt64("id"),
                 reader.GetString("nickname"),
                 reader.GetString("content"),
-                reader.GetDateTime("created_at")));
+                // MySQL 的 DATETIME 是裸时间，显式标记为 UTC 让 JSON 输出带 Z
+                DateTime.SpecifyKind(reader.GetDateTime("created_at"), DateTimeKind.Utc)));
         }
     }
 
@@ -157,7 +168,10 @@ app.MapPost("/api/letters", async (Database db, ContentGuard guard, HttpContext 
     }
 
     var mood = NormalizeMood(request.Mood) ?? "calm";
-    var openId = CurrentOpenId(ctx);
+    if (!TryOpenId(ctx, out var openId))
+    {
+        return Results.Json(new { message = "请从微信小程序内访问" }, statusCode: 401);
+    }
 
     var rejected = await guard.CheckAsync(content, openId);
     if (rejected is not null)
@@ -167,14 +181,16 @@ app.MapPost("/api/letters", async (Database db, ContentGuard guard, HttpContext 
 
     await using var conn = await db.OpenAsync();
 
-    // 投递限频：同一 open_id 当天（不含已撤回的信）已投递满 10 封就不再写入
+    // 投递限频：同一 open_id 北京时间的当天（不含已撤回的信）已投递满 10 封就不再写入
+    var dayStartUtc = DateTime.UtcNow.AddHours(8).Date.AddHours(-8);
     await using (var counter = conn.CreateCommand())
     {
         counter.CommandText = """
             SELECT COUNT(*) FROM letters
-            WHERE open_id = @openId AND created_at >= CURDATE() AND status <> 2
+            WHERE open_id = @openId AND created_at >= @dayStart AND status <> 2
             """;
         counter.Parameters.AddWithValue("@openId", openId);
+        counter.Parameters.AddWithValue("@dayStart", dayStartUtc);
         var todayCount = Convert.ToInt32(await counter.ExecuteScalarAsync() ?? 0);
         if (todayCount >= 10)
         {
@@ -184,13 +200,14 @@ app.MapPost("/api/letters", async (Database db, ContentGuard guard, HttpContext 
 
     await using var insert = conn.CreateCommand();
     insert.CommandText = """
-        INSERT INTO letters (open_id, nickname, content, mood)
-        VALUES (@openId, @nickname, @content, @mood)
+        INSERT INTO letters (open_id, nickname, content, mood, created_at)
+        VALUES (@openId, @nickname, @content, @mood, @createdAt)
         """;
     insert.Parameters.AddWithValue("@openId", openId);
     insert.Parameters.AddWithValue("@nickname", ContentGuard.NewNickname());
     insert.Parameters.AddWithValue("@content", content);
     insert.Parameters.AddWithValue("@mood", mood);
+    insert.Parameters.AddWithValue("@createdAt", DateTime.UtcNow);
     await insert.ExecuteNonQueryAsync();
 
     await using var idQuery = conn.CreateCommand();
@@ -203,7 +220,11 @@ app.MapPost("/api/letters", async (Database db, ContentGuard guard, HttpContext 
 // 撤回自己的信（软删除：status 置为 2，不再出现在任何列表与详情里）
 app.MapDelete("/api/letters/{id:long}", async (Database db, HttpContext ctx, long id) =>
 {
-    var openId = CurrentOpenId(ctx);
+    if (!TryOpenId(ctx, out var openId))
+    {
+        return Results.Json(new { message = "请从微信小程序内访问" }, statusCode: 401);
+    }
+
     await using var conn = await db.OpenAsync();
     await using var cmd = conn.CreateCommand();
     cmd.CommandText = """
@@ -224,10 +245,29 @@ app.MapDelete("/api/letters/{id:long}", async (Database db, HttpContext ctx, lon
 // 点赞 / 取消点赞
 app.MapPost("/api/letters/{id:long}/like", async (Database db, HttpContext ctx, long id) =>
 {
-    var openId = CurrentOpenId(ctx);
+    if (!TryOpenId(ctx, out var openId))
+    {
+        return Results.Json(new { message = "请从微信小程序内访问" }, statusCode: 401);
+    }
+
     await using var conn = await db.OpenAsync();
 
+    // 只有仍然公开的信件才能点赞，避免给已隐藏/已撤回的信刷赞
+    await using (var exists = conn.CreateCommand())
+    {
+        exists.CommandText = "SELECT 1 FROM letters WHERE id = @id AND status = 1";
+        exists.Parameters.AddWithValue("@id", id);
+        if (await exists.ExecuteScalarAsync() is null)
+        {
+            return Results.NotFound(new { message = "这封信已经不在了" });
+        }
+    }
+
+    // 明细与计数放在同一事务里，避免中途失败导致 like_count 与明细不一致
+    await using var tx = await conn.BeginTransactionAsync();
+
     await using var insert = conn.CreateCommand();
+    insert.Transaction = tx;
     insert.CommandText = "INSERT IGNORE INTO letter_likes (letter_id, open_id) VALUES (@id, @openId)";
     insert.Parameters.AddWithValue("@id", id);
     insert.Parameters.AddWithValue("@openId", openId);
@@ -235,11 +275,14 @@ app.MapPost("/api/letters/{id:long}/like", async (Database db, HttpContext ctx, 
 
     var liked = inserted > 0;
     await using var counter = conn.CreateCommand();
+    counter.Transaction = tx;
     counter.CommandText = liked
         ? "UPDATE letters SET like_count = like_count + 1 WHERE id = @id"
         : "UPDATE letters SET like_count = GREATEST(like_count - 1, 0) WHERE id = @id";
     counter.Parameters.AddWithValue("@id", id);
     await counter.ExecuteNonQueryAsync();
+
+    await tx.CommitAsync();
 
     await using var query = conn.CreateCommand();
     query.CommandText = "SELECT like_count FROM letters WHERE id = @id";
@@ -258,7 +301,11 @@ app.MapPost("/api/letters/{id:long}/replies", async (Database db, ContentGuard g
         return Results.BadRequest(new { message = "回信内容需在 1 到 200 字之间" });
     }
 
-    var openId = CurrentOpenId(ctx);
+    if (!TryOpenId(ctx, out var openId))
+    {
+        return Results.Json(new { message = "请从微信小程序内访问" }, statusCode: 401);
+    }
+
     var rejected = await guard.CheckAsync(content, openId);
     if (rejected is not null)
     {
@@ -268,13 +315,14 @@ app.MapPost("/api/letters/{id:long}/replies", async (Database db, ContentGuard g
     await using var conn = await db.OpenAsync();
     await using var insert = conn.CreateCommand();
     insert.CommandText = """
-        INSERT INTO letter_replies (letter_id, open_id, nickname, content)
-        SELECT @id, @openId, @nickname, @content FROM letters WHERE id = @id AND status = 1
+        INSERT INTO letter_replies (letter_id, open_id, nickname, content, created_at)
+        SELECT @id, @openId, @nickname, @content, @createdAt FROM letters WHERE id = @id AND status = 1
         """;
     insert.Parameters.AddWithValue("@id", id);
     insert.Parameters.AddWithValue("@openId", openId);
     insert.Parameters.AddWithValue("@nickname", ContentGuard.NewNickname());
     insert.Parameters.AddWithValue("@content", content);
+    insert.Parameters.AddWithValue("@createdAt", DateTime.UtcNow);
     var affected = await insert.ExecuteNonQueryAsync();
     if (affected == 0)
     {
@@ -302,6 +350,11 @@ app.MapPost("/api/letters/{id:long}/report", async (Database db, HttpContext ctx
         reason = reason[..100];
     }
 
+    if (!TryOpenId(ctx, out var openId))
+    {
+        return Results.Json(new { message = "请从微信小程序内访问" }, statusCode: 401);
+    }
+
     await using var conn = await db.OpenAsync();
     await using var cmd = conn.CreateCommand();
     cmd.CommandText = """
@@ -309,7 +362,7 @@ app.MapPost("/api/letters/{id:long}/report", async (Database db, HttpContext ctx
         VALUES (@id, @openId, @reason)
         """;
     cmd.Parameters.AddWithValue("@id", id);
-    cmd.Parameters.AddWithValue("@openId", CurrentOpenId(ctx));
+    cmd.Parameters.AddWithValue("@openId", openId);
     cmd.Parameters.AddWithValue("@reason", reason);
     await cmd.ExecuteNonQueryAsync();
 
@@ -318,11 +371,30 @@ app.MapPost("/api/letters/{id:long}/report", async (Database db, HttpContext ctx
 
 app.Run();
 
-static string CurrentOpenId(HttpContext ctx)
+/// <summary>取微信下发的 openid；只有开发环境才允许回退到固定的本地 openid。</summary>
+static bool TryOpenId(HttpContext ctx, out string openId)
 {
     var header = ctx.Request.Headers["X-WX-OPENID"].FirstOrDefault();
-    return string.IsNullOrWhiteSpace(header) ? "local-dev-openid" : header;
+    if (!string.IsNullOrWhiteSpace(header))
+    {
+        openId = header;
+        return true;
+    }
+
+    // 公网环境拿不到 openid 就必须拒绝，否则任何人都能匿名写数据
+    if (IsDevelopment())
+    {
+        openId = "local-dev-openid";
+        return true;
+    }
+
+    openId = string.Empty;
+    return false;
 }
+
+static bool IsDevelopment() =>
+    string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Development",
+        StringComparison.OrdinalIgnoreCase);
 
 static string? NormalizeMood(string? mood)
 {
@@ -343,10 +415,13 @@ static LetterDto ReadLetter(MySqlDataReader reader) => new(
     reader.GetInt32("like_count"),
     reader.GetInt32("reply_count"),
     reader.GetInt64("liked") == 1,
-    reader.GetDateTime("created_at"),
+    // MySQL 的 DATETIME 是裸时间，显式标记为 UTC 让 JSON 输出带 Z，前端才能正确换算
+    DateTime.SpecifyKind(reader.GetDateTime("created_at"), DateTimeKind.Utc),
     reader.GetInt32("status"),
     // 还没有任何回信时子查询返回 NULL
-    reader.IsDBNull(reader.GetOrdinal("last_reply_at")) ? null : reader.GetDateTime("last_reply_at"));
+    reader.IsDBNull(reader.GetOrdinal("last_reply_at"))
+        ? null
+        : DateTime.SpecifyKind(reader.GetDateTime("last_reply_at"), DateTimeKind.Utc));
 
 internal sealed record LetterDto(
     long Id,

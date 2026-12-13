@@ -53,7 +53,7 @@ public static class AdminEndpoints
                     replyCount = reader.GetInt32("reply_count"),
                     hidden = Convert.ToInt32(reader["status"]) == 0,
                     reportCount = Convert.ToInt32(reader["report_count"]),
-                    createdAt = reader.GetDateTime("created_at")
+                    createdAt = DateTime.SpecifyKind(reader.GetDateTime("created_at"), DateTimeKind.Utc)
                 });
             }
             return Results.Ok(new { items });
@@ -100,7 +100,7 @@ public static class AdminEndpoints
                     nickname = reader.GetString("nickname"),
                     content = reader.GetString("content"),
                     hidden = Convert.ToInt32(reader["status"]) == 0,
-                    createdAt = reader.GetDateTime("created_at"),
+                    createdAt = DateTime.SpecifyKind(reader.GetDateTime("created_at"), DateTimeKind.Utc),
                     letterContent = reader.IsDBNull(reader.GetOrdinal("letter_content")) ? string.Empty : reader.GetString("letter_content")
                 });
             }
@@ -143,7 +143,7 @@ public static class AdminEndpoints
                     id = reader.GetInt64("id"),
                     letterId = reader.GetInt64("letter_id"),
                     reason = reader.GetString("reason"),
-                    createdAt = reader.GetDateTime("created_at"),
+                    createdAt = DateTime.SpecifyKind(reader.GetDateTime("created_at"), DateTimeKind.Utc),
                     letterContent = reader.IsDBNull(reader.GetOrdinal("letter_content")) ? string.Empty : reader.GetString("letter_content"),
                     letterHidden = !reader.IsDBNull(reader.GetOrdinal("letter_status")) && Convert.ToInt32(reader["letter_status"]) == 0
                 });
@@ -177,7 +177,7 @@ public static class AdminEndpoints
                 cmd.Parameters.AddWithValue("@content", item.Content);
                 cmd.Parameters.AddWithValue("@mood", item.Mood);
                 cmd.Parameters.AddWithValue("@likes", item.Likes);
-                cmd.Parameters.AddWithValue("@createdAt", DateTime.Now.AddHours(-item.HoursAgo));
+                cmd.Parameters.AddWithValue("@createdAt", DateTime.UtcNow.AddHours(-item.HoursAgo));
                 await cmd.ExecuteNonQueryAsync();
                 created.Add(cmd.LastInsertedId);
             }
@@ -196,7 +196,7 @@ public static class AdminEndpoints
                 cmd.Parameters.AddWithValue("@openId", $"seed-reply-{replyCount + 1}");
                 cmd.Parameters.AddWithValue("@nickname", reply.Nickname);
                 cmd.Parameters.AddWithValue("@content", reply.Content);
-                cmd.Parameters.AddWithValue("@createdAt", DateTime.Now.AddHours(-reply.HoursAgo));
+                cmd.Parameters.AddWithValue("@createdAt", DateTime.UtcNow.AddHours(-reply.HoursAgo));
                 await cmd.ExecuteNonQueryAsync();
                 replyCount++;
             }

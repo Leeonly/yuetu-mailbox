@@ -85,6 +85,8 @@ interface CloudError extends Error {
 /** 冷启动重试：最多重试 2 次，每次间隔 800ms */
 const RETRY_LIMIT = 2
 const RETRY_DELAY = 800
+/** 单次请求超时，避免冷启动时界面一直停在加载中 */
+const REQUEST_TIMEOUT = 10000
 
 function delay(ms: number): Promise<void> {
   return new Promise(resolve => {
@@ -103,24 +105,41 @@ function callCloud<T>(path: string, method: 'GET' | 'POST' | 'DELETE', data?: Re
     cloud.init({ env: CLOUD_ENV, traceUser: true })
     cloudInitialized = true
   }
-  // 单次调用：服务端应答按 statusCode 判定，网络错误由 reject 抛出
+  // 单次调用：服务端应答按 statusCode 判定，网络错误由 reject 抛出；超时视为网络错误以便重试
   const once = (): Promise<T> =>
-    callContainer({
-      config: { env: CLOUD_ENV },
-      path,
-      method,
-      header: {
-        'X-WX-SERVICE': CLOUD_SERVICE,
-        'content-type': 'application/json'
-      },
-      data
-    }).then((res: { statusCode: number; data: any }) => {
-      if (res.statusCode >= 400) {
-        const error = new Error((res.data && res.data.message) || '请求失败，请稍后再试') as CloudError
-        error.statusCode = res.statusCode
-        throw error
+    new Promise<T>((resolve, reject) => {
+      let settled = false
+      let timer: ReturnType<typeof setTimeout> | null = null
+      const finish = (fn: () => void) => {
+        if (settled) return
+        settled = true
+        if (timer) clearTimeout(timer)
+        fn()
       }
-      return res.data as T
+      timer = setTimeout(() => finish(() => reject(new Error('请求超时，请稍后再试'))), REQUEST_TIMEOUT)
+
+      callContainer({
+        config: { env: CLOUD_ENV },
+        path,
+        method,
+        header: {
+          'X-WX-SERVICE': CLOUD_SERVICE,
+          'content-type': 'application/json'
+        },
+        data
+      })
+        .then((res: { statusCode: number; data: any }) => {
+          finish(() => {
+            if (res.statusCode >= 400) {
+              const error = new Error((res.data && res.data.message) || '请求失败，请稍后再试') as CloudError
+              error.statusCode = res.statusCode
+              reject(error)
+            } else {
+              resolve(res.data as T)
+            }
+          })
+        })
+        .catch((err: unknown) => finish(() => reject(err)))
     })
   const run = (attempt: number): Promise<T> =>
     once().catch(err => {

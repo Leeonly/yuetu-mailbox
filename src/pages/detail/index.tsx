@@ -1,5 +1,5 @@
 import { View, Text, Input } from '@tarojs/components'
-import Taro, { useLoad, useRouter } from '@tarojs/taro'
+import Taro, { useLoad, useRouter, useShareAppMessage, useShareTimeline } from '@tarojs/taro'
 import { useState } from 'react'
 import {
   MOOD_LABEL,
@@ -44,6 +44,21 @@ export default function Detail() {
     }
     load()
   })
+
+  // 分享标题取信件正文前 24 个字，超出部分用省略号
+  const shareText = detail ? detail.letter.content : ''
+  const shareTitle = shareText.length > 24 ? `${shareText.slice(0, 24)}…` : shareText
+
+  // 转发给好友或群聊，路径带上信件 id，从分享链接进入可按 id 正常加载详情
+  useShareAppMessage(() => ({
+    title: shareTitle || '悦途信箱 · 有些话，说给陌生人听',
+    path: '/pages/detail/index?id=' + (detail ? detail.letter.id : letterId)
+  }))
+
+  // 分享到朋友圈
+  useShareTimeline(() => ({
+    title: shareTitle || '悦途信箱 · 有些话，说给陌生人听'
+  }))
 
   const handleLike = async () => {
     if (!detail || likeBusy) {

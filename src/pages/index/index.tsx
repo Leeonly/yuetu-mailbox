@@ -1,5 +1,5 @@
 import { View, Text, ScrollView, Image } from '@tarojs/components'
-import Taro, { useDidShow, usePullDownRefresh } from '@tarojs/taro'
+import Taro, { useDidShow, usePullDownRefresh, useShareAppMessage, useShareTimeline } from '@tarojs/taro'
 import { useCallback, useState } from 'react'
 import { MOODS, MOOD_LABEL, formatTime, listLetters, useMock, type Letter } from '../../services/api'
 import logo from '../../assets/logo.png'
@@ -33,6 +33,17 @@ export default function Index() {
     await load(mood)
     Taro.stopPullDownRefresh()
   })
+
+  // 转发给好友或群聊
+  useShareAppMessage(() => ({
+    title: '悦途信箱 · 有些话，说给陌生人听',
+    path: '/pages/index/index'
+  }))
+
+  // 分享到朋友圈
+  useShareTimeline(() => ({
+    title: '悦途信箱 · 有些话，说给陌生人听'
+  }))
 
   const handleMood = (key: string) => {
     setMood(key)

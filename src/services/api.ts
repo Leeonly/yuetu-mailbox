@@ -77,9 +77,25 @@ export function formatTime(value: string): string {
 
 let cloudInitialized = false
 
+/** 云托管调用错误对象，仅服务端返回过响应时带 statusCode */
+interface CloudError extends Error {
+  statusCode?: number
+}
+
+/** 冷启动重试：最多重试 2 次，每次间隔 800ms */
+const RETRY_LIMIT = 2
+const RETRY_DELAY = 800
+
+function delay(ms: number): Promise<void> {
+  return new Promise(resolve => {
+    setTimeout(resolve, ms)
+  })
+}
+
 function callCloud<T>(path: string, method: 'GET' | 'POST' | 'DELETE', data?: Record<string, unknown>): Promise<T> {
   const cloud = (Taro as unknown as { cloud?: { callContainer?: Function; init?: Function } }).cloud
-  if (!cloud || typeof cloud.callContainer !== 'function') {
+  const callContainer = cloud && cloud.callContainer
+  if (!cloud || typeof callContainer !== 'function') {
     return Promise.reject(new Error('当前基础库不支持云托管调用，请升级微信版本'))
   }
   // 云托管调用前必须先初始化云环境，否则报 Cloud API isn't enabled
@@ -87,8 +103,9 @@ function callCloud<T>(path: string, method: 'GET' | 'POST' | 'DELETE', data?: Re
     cloud.init({ env: CLOUD_ENV, traceUser: true })
     cloudInitialized = true
   }
-  return cloud
-    .callContainer({
+  // 单次调用：服务端应答按 statusCode 判定，网络错误由 reject 抛出
+  const once = (): Promise<T> =>
+    callContainer({
       config: { env: CLOUD_ENV },
       path,
       method,
@@ -97,13 +114,27 @@ function callCloud<T>(path: string, method: 'GET' | 'POST' | 'DELETE', data?: Re
         'content-type': 'application/json'
       },
       data
-    })
-    .then((res: { statusCode: number; data: any }) => {
+    }).then((res: { statusCode: number; data: any }) => {
       if (res.statusCode >= 400) {
-        throw new Error((res.data && res.data.message) || '请求失败，请稍后再试')
+        const error = new Error((res.data && res.data.message) || '请求失败，请稍后再试') as CloudError
+        error.statusCode = res.statusCode
+        throw error
       }
       return res.data as T
     })
+  const run = (attempt: number): Promise<T> =>
+    once().catch(err => {
+      const error = err as CloudError
+      // callContainer reject（网络错误，没有 statusCode）或 5xx 才重试；4xx 是业务错误，重试没有意义
+      const retryable = !error || typeof error.statusCode !== 'number' || error.statusCode >= 500
+      if (!retryable || attempt >= RETRY_LIMIT) {
+        // 服务端返回过响应就沿用它的文案，纯网络失败统一给友好提示
+        throw error && typeof error.statusCode === 'number' ? error : new Error('请求失败，请稍后再试')
+      }
+      // 服务实例缩容到 0 时首次请求常失败，稍等后重试
+      return delay(RETRY_DELAY).then(() => run(attempt + 1))
+    })
+  return run(0)
 }
 
 // ---------- H5 预览用的本地模拟数据 ----------

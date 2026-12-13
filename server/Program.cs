@@ -163,6 +163,22 @@ app.MapPost("/api/letters", async (Database db, ContentGuard guard, HttpContext 
     }
 
     await using var conn = await db.OpenAsync();
+
+    // 投递限频：同一 open_id 当天（不含已撤回的信）已投递满 10 封就不再写入
+    await using (var counter = conn.CreateCommand())
+    {
+        counter.CommandText = """
+            SELECT COUNT(*) FROM letters
+            WHERE open_id = @openId AND created_at >= CURDATE() AND status <> 2
+            """;
+        counter.Parameters.AddWithValue("@openId", openId);
+        var todayCount = Convert.ToInt32(await counter.ExecuteScalarAsync() ?? 0);
+        if (todayCount >= 10)
+        {
+            return Results.Json(new { message = "今天投递得有点多，明天再来吧" }, statusCode: 429);
+        }
+    }
+
     await using var insert = conn.CreateCommand();
     insert.CommandText = """
         INSERT INTO letters (open_id, nickname, content, mood)

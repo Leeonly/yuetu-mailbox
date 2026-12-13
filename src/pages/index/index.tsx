@@ -1,27 +1,104 @@
 import { View, Text, ScrollView, Image } from '@tarojs/components'
-import Taro, { useDidShow, usePullDownRefresh, useShareAppMessage, useShareTimeline } from '@tarojs/taro'
-import { useCallback, useState } from 'react'
+import Taro, {
+  useDidShow,
+  usePullDownRefresh,
+  useReachBottom,
+  useShareAppMessage,
+  useShareTimeline
+} from '@tarojs/taro'
+import { useCallback, useRef, useState } from 'react'
 import { MOODS, MOOD_LABEL, formatTime, listLetters, useMock, type Letter } from '../../services/api'
 import logo from '../../assets/logo.png'
 import './index.scss'
+
+/** 每页条数，与后端 pageSize 上限保持一致 */
+const PAGE_SIZE = 20
+/** 本地缓存键前缀，按情绪筛选分键，如 letters:cache:all */
+const CACHE_PREFIX = 'letters:cache:'
+
+/** 读取某个情绪筛选下的本地缓存，读不到就返回空数组 */
+function readCache(mood: string): Letter[] {
+  try {
+    const raw = Taro.getStorageSync(CACHE_PREFIX + mood)
+    if (raw && Array.isArray(raw)) {
+      return raw as Letter[]
+    }
+  } catch (err) {
+    // 缓存损坏时当作没有缓存
+    return []
+  }
+  return []
+}
+
+/** 写入本地缓存，失败不影响主流程 */
+function writeCache(mood: string, items: Letter[]) {
+  try {
+    Taro.setStorageSync(CACHE_PREFIX + mood, items)
+  } catch (err) {
+    // 缓存写入失败（如超限）忽略即可
+  }
+}
 
 export default function Index() {
   const [mood, setMood] = useState('all')
   const [letters, setLetters] = useState<Letter[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [hasMore, setHasMore] = useState(false)
+  const [page, setPage] = useState(1)
   const [error, setError] = useState('')
+  // 请求序号：切换情绪或刷新时递增，丢弃过期请求的结果
+  const requestId = useRef(0)
+
+  // 用缓存填充列表，返回是否命中缓存
+  const applyCache = (nextMood: string): boolean => {
+    const cached = readCache(nextMood)
+    if (cached.length === 0) {
+      // 没有缓存时清空旧列表，避免显示上一个筛选的内容
+      setLetters([])
+      setHasMore(false)
+      setPage(1)
+      return false
+    }
+    setLetters(cached)
+    setHasMore(cached.length >= PAGE_SIZE)
+    // 缓存里可能已经包含多页数据，页码跟着回退到对应位置
+    setPage(Math.max(1, Math.ceil(cached.length / PAGE_SIZE)))
+    return true
+  }
 
   const load = useCallback(async (nextMood: string) => {
-    setLoading(true)
+    const current = requestId.current + 1
+    requestId.current = current
+
+    // 先上缓存，命中则直接展示，不出现空白与骨架屏
+    const hitCache = applyCache(nextMood)
+    setLoading(!hitCache)
+    setLoadingMore(false)
     setError('')
+
     try {
-      const data = await listLetters({ mood: nextMood, page: 1, pageSize: 20 })
+      const data = await listLetters({ mood: nextMood, page: 1, pageSize: PAGE_SIZE })
+      if (requestId.current !== current) {
+        return
+      }
       setLetters(data.items)
+      setPage(1)
+      setHasMore(data.hasMore)
+      writeCache(nextMood, data.items)
     } catch (err) {
+      if (requestId.current !== current) {
+        return
+      }
       setError(err instanceof Error ? err.message : '加载失败，请稍后再试')
-      setLetters([])
+      // 请求失败时保留缓存内容，没有缓存才清空
+      if (!hitCache) {
+        setLetters([])
+      }
     } finally {
-      setLoading(false)
+      if (requestId.current === current) {
+        setLoading(false)
+      }
     }
   }, [])
 
@@ -32,6 +109,49 @@ export default function Index() {
   usePullDownRefresh(async () => {
     await load(mood)
     Taro.stopPullDownRefresh()
+  })
+
+  // 上拉触底：还有下一页时请求并追加，按 id 去重
+  const loadMore = async () => {
+    if (loading || loadingMore || !hasMore) {
+      return
+    }
+    const current = requestId.current
+    const nextPage = page + 1
+    setLoadingMore(true)
+    try {
+      const data = await listLetters({ mood, page: nextPage, pageSize: PAGE_SIZE })
+      if (requestId.current !== current) {
+        return
+      }
+      const merged = letters.slice()
+      data.items.forEach(item => {
+        let exists = false
+        for (let i = 0; i < merged.length; i++) {
+          if (merged[i].id === item.id) {
+            exists = true
+            break
+          }
+        }
+        if (!exists) {
+          merged.push(item)
+        }
+      })
+      setLetters(merged)
+      setPage(nextPage)
+      setHasMore(data.hasMore)
+      writeCache(mood, merged)
+    } catch (err) {
+      if (requestId.current === current) {
+        setError(err instanceof Error ? err.message : '加载失败，请稍后再试')
+      }
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
+  useReachBottom(() => {
+    loadMore()
   })
 
   // 转发给好友或群聊
@@ -46,7 +166,12 @@ export default function Index() {
   }))
 
   const handleMood = (key: string) => {
+    if (key === mood) {
+      return
+    }
     setMood(key)
+    setPage(1)
+    setLoadingMore(false)
     load(key)
   }
 
@@ -81,14 +206,25 @@ export default function Index() {
         </View>
       </ScrollView>
 
-      {loading && (
-        <View className='wall__hint'>
-          <Text className='wall__hint-text'>正在打开信箱…</Text>
+      {/* 首屏无缓存时用骨架卡片占位 */}
+      {loading && letters.length === 0 && (
+        <View className='skeleton-list'>
+          {[0, 1, 2].map(item => (
+            <View key={item} className='skeleton-card'>
+              <View className='skeleton-card__top'>
+                <View className='skeleton-block skeleton-block--name' />
+                <View className='skeleton-block skeleton-block--tag' />
+              </View>
+              <View className='skeleton-block skeleton-block--line' />
+              <View className='skeleton-block skeleton-block--line' />
+              <View className='skeleton-block skeleton-block--line skeleton-block--short' />
+            </View>
+          ))}
         </View>
       )}
 
-      {!loading && error && (
-        <View className='wall__hint'>
+      {error && (
+        <View className='wall__hint wall__hint--inline'>
           <Text className='wall__hint-text'>{error}</Text>
           <View className='wall__retry' onClick={() => load(mood)}>
             <Text className='wall__retry-text'>重新打开</Text>
@@ -122,6 +258,13 @@ export default function Index() {
           </View>
         ))}
       </View>
+
+      {/* 上拉加载状态提示 */}
+      {letters.length > 0 && (loadingMore || !hasMore) && (
+        <View className='list-footer'>
+          <Text className='list-footer__text'>{loadingMore ? '加载中…' : '已经到底了'}</Text>
+        </View>
+      )}
 
       <View className='wall__fab' onClick={() => Taro.navigateTo({ url: '/pages/write/index' })}>
         <Text className='wall__fab-text'>写一封信</Text>

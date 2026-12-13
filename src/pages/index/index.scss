@@ -60,6 +60,11 @@
     padding: 80rpx 24rpx;
   }
 
+  // 列表已有内容时的错误提示，靠上且不占太多高度
+  &__hint--inline {
+    padding: 24rpx 16rpx 0;
+  }
+
   &__hint-text {
     font-size: 26rpx;
     color: #A6988A;
@@ -199,4 +204,63 @@
 
 .mood-tag {
   flex-shrink: 0;
+}
+
+// 首屏骨架占位
+.skeleton-list {
+  margin-top: 28rpx;
+}
+
+.skeleton-card {
+  margin-bottom: 24rpx;
+  padding: 32rpx 32rpx 24rpx;
+  background-color: #FFFDF8;
+  border: 1rpx solid #F0E5D4;
+  border-radius: 28rpx;
+
+  &__top {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+.skeleton-block {
+  background-color: #EFE6D9;
+  border-radius: 12rpx;
+
+  &--name {
+    width: 180rpx;
+    height: 32rpx;
+  }
+
+  &--tag {
+    width: 96rpx;
+    height: 28rpx;
+    border-radius: 999rpx;
+  }
+
+  &--line {
+    width: 100%;
+    height: 28rpx;
+    margin-top: 20rpx;
+  }
+
+  &--short {
+    width: 55%;
+  }
+}
+
+// 上拉加载提示
+.list-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24rpx 0 40rpx;
+
+  &__text {
+    font-size: 24rpx;
+    color: #B3A596;
+  }
 }

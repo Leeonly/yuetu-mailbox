@@ -1,4 +1,3 @@
-import { View, Text, Textarea } from '@tarojs/components'
 import Taro from '@tarojs/taro'
 import { useState } from 'react'
 import { MOODS, createLetter, type MoodKey } from '../../services/api'
@@ -11,6 +10,7 @@ export default function Write() {
   const [mood, setMood] = useState<MoodKey>('calm')
   const [submitting, setSubmitting] = useState(false)
   const [tipsOpen, setTipsOpen] = useState(false)
+  const [makePublic, setMakePublic] = useState(false)
 
   const handleSubmit = async () => {
     const value = content.trim()
@@ -18,22 +18,15 @@ export default function Write() {
       Taro.showToast({ title: '再多写几个字吧', icon: 'none' })
       return
     }
-    if (submitting) {
-      return
-    }
+    if (submitting) return
 
     setSubmitting(true)
     try {
-      await createLetter({ content: value, mood })
-      Taro.showToast({ title: '已经投进信箱', icon: 'success' })
-      setTimeout(() => {
-        Taro.navigateBack()
-      }, 600)
+      await createLetter({ content: value, mood, isPublic: makePublic })
+      Taro.showToast({ title: makePublic ? '已保存并公开' : '已保存为私密手记', icon: 'success' })
+      setTimeout(() => Taro.navigateBack(), 600)
     } catch (err) {
-      Taro.showToast({
-        title: err instanceof Error ? err.message : '投递失败，请稍后再试',
-        icon: 'none'
-      })
+      Taro.showToast({ title: err instanceof Error ? err.message : '保存失败，请稍后再试', icon: 'none' })
     } finally {
       setSubmitting(false)
     }
@@ -42,8 +35,8 @@ export default function Write() {
   return (
     <View className='write'>
       <View className='write__intro'>
-        <Text className='write__title'>写给素不相识的人</Text>
-        <Text className='write__desc'>这封信会出现在信箱墙上，被路过的人读到。不留下名字，只留下心情。</Text>
+        <Text className='write__title'>写给自己的手记</Text>
+        <Text className='write__desc'>无需登录，不读取头像昵称。先写下来，是否公开由你决定。</Text>
       </View>
 
       <View className='guide'>
@@ -55,8 +48,8 @@ export default function Write() {
           <View className='guide__body'>
             <Text className='guide__item'>适合写什么：具体发生的事 + 你当时的真实感受，越具体越容易被读懂。</Text>
             <Text className='guide__item'>不要写什么：真实姓名、联系方式、住址、学校、公司、证件号码，以及他人的隐私。</Text>
-            <Text className='guide__item'>投递之后这封信会公开可见，路过的陌生人都能读到。</Text>
-            <Text className='guide__item'>不符合内容规范（人身攻击、广告导流、涉及隐私等）的信件会被隐藏。</Text>
+            <Text className='guide__item'>默认仅自己可见；开启「同时公开」后，其他人才可能在公开信箱中看到。</Text>
+            <Text className='guide__item'>不符合内容规范（人身攻击、广告导流、涉及隐私等）的内容会被隐藏。</Text>
           </View>
         )}
       </View>
@@ -65,7 +58,7 @@ export default function Write() {
         <Textarea
           className='paper__input'
           value={content}
-          placeholder='今天发生了什么？想对谁说一句什么话？'
+          placeholder='今天发生了什么？想对自己说点什么？'
           placeholderClass='paper__placeholder'
           maxlength={1000}
           autoHeight
@@ -80,22 +73,20 @@ export default function Write() {
         <Text className='write__label'>此刻的心情</Text>
         <View className='write__moods'>
           {MOOD_OPTIONS.map(item => (
-            <View
-              key={item.key}
-              className={mood === item.key ? 'write__mood-item write__mood-item--active' : 'write__mood-item'}
-              onClick={() => setMood(item.key)}
-            >
+            <View key={item.key} className={mood === item.key ? 'write__mood-item write__mood-item--active' : 'write__mood-item'} onClick={() => setMood(item.key)}>
               <Text className='write__mood-text'>{item.label}</Text>
             </View>
           ))}
         </View>
       </View>
 
-      <View
-        className={submitting ? 'write__submit write__submit--busy' : 'write__submit'}
-        onClick={handleSubmit}
-      >
-        <Text className='write__submit-text'>{submitting ? '正在投递…' : '投进信箱'}</Text>
+      <View className='write__public' onClick={() => setMakePublic(!makePublic)}>
+        <Text>{makePublic ? '☑' : '☐'} 同时公开到信箱（关闭则仅自己可见）</Text>
+      </View>
+      <View className='tip-line'>安心提示：默认仅自己可见，只有你主动选择公开后他人才可见。</View>
+
+      <View className={submitting ? 'write__submit write__submit--busy' : 'write__submit'} onClick={handleSubmit}>
+        <Text className='write__submit-text'>{submitting ? '正在保存…' : makePublic ? '保存并公开' : '保存手记'}</Text>
       </View>
 
       <View className='crisis'>

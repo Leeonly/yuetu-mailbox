@@ -60,6 +60,18 @@ public sealed class Database
         await using var command = connection.CreateCommand();
         command.CommandText = Schema;
         await command.ExecuteNonQueryAsync(ct);
+
+        // 老库升级：手记默认私密，旧数据是否公开由 is_public 决定
+        try
+        {
+            await using var alter = connection.CreateCommand();
+            alter.CommandText = "ALTER TABLE letters ADD COLUMN is_public TINYINT NOT NULL DEFAULT 0 COMMENT '0=仅自己可见 1=公开'";
+            await alter.ExecuteNonQueryAsync(ct);
+        }
+        catch (MySqlException ex) when (ex.Number == 1060)
+        {
+            // 已存在该列，忽略
+        }
     }
 
     private const string Schema = """

@@ -40,7 +40,7 @@ app.MapGet("/api/letters", async (Database db, HttpContext ctx, string? mood, in
                EXISTS(SELECT 1 FROM letter_likes l WHERE l.letter_id = t.id AND l.open_id = @openId) AS liked,
                (SELECT MAX(r.created_at) FROM letter_replies r WHERE r.letter_id = t.id AND r.status = 1) AS last_reply_at
         FROM letters t
-        WHERE t.status = 1 {(filterMood is null ? string.Empty : "AND t.mood = @mood")}
+        WHERE t.status = 1 AND t.is_public = 1 {(filterMood is null ? string.Empty : "AND t.mood = @mood")}
         ORDER BY t.id DESC
         LIMIT @limit OFFSET @offset
         """;
@@ -116,7 +116,7 @@ app.MapGet("/api/letters/{id:long}", async (Database db, HttpContext ctx, long i
                    EXISTS(SELECT 1 FROM letter_likes l WHERE l.letter_id = t.id AND l.open_id = @openId) AS liked,
                    (SELECT MAX(r.created_at) FROM letter_replies r WHERE r.letter_id = t.id AND r.status = 1) AS last_reply_at
             FROM letters t
-            WHERE t.id = @id AND t.status <> 2 AND (t.status = 1 OR t.open_id = @openId)
+            WHERE t.id = @id AND t.status <> 2 AND ((t.status = 1 AND t.is_public = 1) OR t.open_id = @openId)
             """;
         cmd.Parameters.AddWithValue("@id", id);
         cmd.Parameters.AddWithValue("@openId", openId);
@@ -200,13 +200,14 @@ app.MapPost("/api/letters", async (Database db, ContentGuard guard, HttpContext 
 
     await using var insert = conn.CreateCommand();
     insert.CommandText = """
-        INSERT INTO letters (open_id, nickname, content, mood, created_at)
-        VALUES (@openId, @nickname, @content, @mood, @createdAt)
+        INSERT INTO letters (open_id, nickname, content, mood, is_public, created_at)
+        VALUES (@openId, @nickname, @content, @mood, @isPublic, @createdAt)
         """;
     insert.Parameters.AddWithValue("@openId", openId);
     insert.Parameters.AddWithValue("@nickname", ContentGuard.NewNickname());
     insert.Parameters.AddWithValue("@content", content);
     insert.Parameters.AddWithValue("@mood", mood);
+    insert.Parameters.AddWithValue("@isPublic", request.IsPublic ? 1 : 0);
     insert.Parameters.AddWithValue("@createdAt", DateTime.UtcNow);
     await insert.ExecuteNonQueryAsync();
 
@@ -255,7 +256,7 @@ app.MapPost("/api/letters/{id:long}/like", async (Database db, HttpContext ctx, 
     // 只有仍然公开的信件才能点赞，避免给已隐藏/已撤回的信刷赞
     await using (var exists = conn.CreateCommand())
     {
-        exists.CommandText = "SELECT 1 FROM letters WHERE id = @id AND status = 1";
+        exists.CommandText = "SELECT 1 FROM letters WHERE id = @id AND status = 1 AND is_public = 1";
         exists.Parameters.AddWithValue("@id", id);
         if (await exists.ExecuteScalarAsync() is null)
         {
@@ -316,7 +317,7 @@ app.MapPost("/api/letters/{id:long}/replies", async (Database db, ContentGuard g
     await using var insert = conn.CreateCommand();
     insert.CommandText = """
         INSERT INTO letter_replies (letter_id, open_id, nickname, content, created_at)
-        SELECT @id, @openId, @nickname, @content, @createdAt FROM letters WHERE id = @id AND status = 1
+        SELECT @id, @openId, @nickname, @content, @createdAt FROM letters WHERE id = @id AND status = 1 AND is_public = 1
         """;
     insert.Parameters.AddWithValue("@id", id);
     insert.Parameters.AddWithValue("@openId", openId);
@@ -437,7 +438,7 @@ internal sealed record LetterDto(
 
 internal sealed record ReplyDto(long Id, string Nickname, string Content, DateTime CreatedAt);
 
-internal sealed record CreateLetterRequest(string? Content, string? Mood);
+internal sealed record CreateLetterRequest(string? Content, string? Mood, bool IsPublic);
 
 internal sealed record ReplyRequest(string? Content);
 

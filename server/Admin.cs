@@ -169,8 +169,8 @@ public static class AdminEndpoints
                 await using var cmd = conn.CreateCommand();
                 cmd.Transaction = tx;
                 cmd.CommandText = """
-                    INSERT INTO letters (open_id, nickname, content, mood, like_count, reply_count, status, created_at)
-                    VALUES (@openId, @nickname, @content, @mood, @likes, 0, 1, @createdAt)
+                    INSERT INTO letters (open_id, nickname, content, mood, like_count, reply_count, status, is_public, created_at)
+                    VALUES (@openId, @nickname, @content, @mood, @likes, 0, 1, 1, @createdAt)
                     """;
                 cmd.Parameters.AddWithValue("@openId", $"seed-letter-{i + 1}");
                 cmd.Parameters.AddWithValue("@nickname", item.Nickname);

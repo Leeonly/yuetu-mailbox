@@ -229,7 +229,7 @@ export async function getLetter(id: number): Promise<LetterDetail> {
   return { letter, replies: mockReplies[id] || [] }
 }
 
-export async function createLetter(payload: { content: string; mood: MoodKey }): Promise<{ id: number }> {
+export async function createLetter(payload: { content: string; mood: MoodKey; isPublic?: boolean }): Promise<{ id: number }> {
   if (!useMock) {
     return callCloud<{ id: number }>('/api/letters', 'POST', payload)
   }
